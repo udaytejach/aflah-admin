@@ -283,6 +283,7 @@ class Exports {
     List<ExportTable> tables,
     String baseName, {
     String subtitle = '',
+    bool dated = true,
   }) async {
     final now = DateTime.now();
     final bytes = ExcelService.build(
@@ -291,7 +292,9 @@ class Exports {
           ? 'Generated ${formatDateTime(now)}'
           : subtitle,
     );
-    final name = 'aflah_${baseName}_${fileStamp(now)}.xlsx';
+    final name = dated
+        ? 'aflah_${baseName}_${fileStamp(now)}.xlsx'
+        : 'aflah_$baseName.xlsx';
     saveFile(bytes, name, ExcelService.mime);
     if (context.mounted) {
       showToast(context, 'Downloaded $name', icon: LucideIcons.fileSpreadsheet);
@@ -352,6 +355,7 @@ class Exports {
     context,
     [reportSummary(r), reportDaily(r), ...report(r), orders(ordersInRange)],
     'sales_report_${fileStamp(r.from)}-${fileStamp(r.to)}',
+    dated: false,
     subtitle:
         'Sales report ${formatShortDate(r.from)} - ${formatShortDate(r.to)}',
   );

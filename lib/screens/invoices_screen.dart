@@ -109,7 +109,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                   ? null
                   : () => Exports.invoicePdf(
                       context,
-                      selected.isNotEmpty ? selected : list.take(100).toList(),
+                      selected.isNotEmpty ? selected : list,
                     ),
               icon: const Icon(LucideIcons.download, size: 17),
               label: Text(
