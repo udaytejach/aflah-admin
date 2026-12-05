@@ -1,0 +1,523 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:provider/provider.dart';
+
+import '../models/order.dart';
+import '../services/exports.dart';
+import '../state/order_store.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common.dart';
+import '../widgets/invoice_view.dart';
+import 'not_found_screen.dart';
+
+class OrderDetailScreen extends StatelessWidget {
+  final String orderId;
+  const OrderDetailScreen({super.key, required this.orderId});
+
+  @override
+  Widget build(BuildContext context) {
+    final store = context.watch<OrderStore>();
+    final o = store.byId(orderId);
+    if (o == null) return const NotFoundScreen();
+
+    final main = Column(
+      children: [
+        _ItemsPanel(order: o),
+        const SizedBox(height: 16),
+        _TimelinePanel(order: o),
+      ],
+    );
+    final side = Column(
+      children: [
+        _StatusPanel(key: ValueKey('${o.id}-${o.status}'), order: o),
+        const SizedBox(height: 16),
+        _CustomerPanel(order: o),
+        const SizedBox(height: 16),
+        _PaymentPanel(order: o),
+        const SizedBox(height: 16),
+        _NotePanel(key: ValueKey('note-${o.id}'), order: o),
+      ],
+    );
+
+    return PageBody(
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => context.go('/orders'),
+            icon: const Icon(LucideIcons.arrowLeft, size: 16),
+            label: const Text('All orders'),
+          ),
+        ),
+        const SizedBox(height: 6),
+        PageHeader(
+          title: 'Order ${o.id}',
+          subtitle:
+              'Placed ${formatDateTime(o.placedOn)} · Invoice ${o.invoiceNo}',
+          actions: [
+            OutlinedButton.icon(
+              onPressed: () => showInvoicePreview(context, o),
+              icon: const Icon(LucideIcons.eye, size: 17),
+              label: const Text('View invoice'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => Exports.invoicePdf(context, [o]),
+              icon: const Icon(LucideIcons.download, size: 17),
+              label: const Text('Invoice PDF'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  Exports.invoicePdf(context, [o], packingSlip: true),
+              icon: const Icon(LucideIcons.packageCheck, size: 17),
+              label: const Text('Packing slip'),
+            ),
+          ],
+        ),
+        LayoutBuilder(
+          builder: (context, c) => c.maxWidth < 960
+              ? Column(children: [side, const SizedBox(height: 16), main])
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 3, child: main),
+                    const SizedBox(width: 16),
+                    Expanded(flex: 2, child: side),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ItemsPanel extends StatelessWidget {
+  final Order order;
+  const _ItemsPanel({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    Widget total(String l, String v, {bool bold = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              l,
+              style: AppText.sans(
+                bold ? 15 : 13.5,
+                weight: bold ? FontWeight.w800 : FontWeight.w400,
+              ),
+            ),
+          ),
+          Text(
+            v,
+            style: AppText.sans(
+              bold ? 15 : 13.5,
+              weight: bold ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+    return Panel(
+      title: 'Items (${o.itemCount})',
+      trailing: StatusChip(o.status.label, o.status.color),
+      child: Column(
+        children: [
+          for (final l in o.lines)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  InkWell(
+                    onTap: () => context.go('/products/${l.productId}'),
+                    child: NetThumb(l.imageUrl, size: 52),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          l.name,
+                          style: AppText.sans(14, weight: FontWeight.w600),
+                        ),
+                        Text(
+                          '${l.variant} · SKU ${l.sku}',
+                          style: AppText.sans(
+                            12.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                        Text(
+                          '${l.quantity} × ${qar(l.unitPrice)}',
+                          style: AppText.sans(
+                            12.5,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Text(
+                    qar(l.total),
+                    style: AppText.sans(14, weight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          const Divider(height: 24),
+          total('Subtotal', qar(o.subtotal)),
+          total(o.deliveryMethod, o.shipping == 0 ? 'FREE' : qar(o.shipping)),
+          const Divider(height: 18),
+          total('Total', qar(o.total), bold: true),
+        ],
+      ),
+    );
+  }
+}
+
+class _TimelinePanel extends StatelessWidget {
+  final Order order;
+  const _TimelinePanel({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final events = order.history.reversed.toList();
+    return Panel(
+      title: 'Status history',
+      child: Column(
+        children: [
+          for (var i = 0; i < events.length; i++)
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Column(
+                    children: [
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                          color: events[i].status.color.withValues(
+                            alpha: i == 0 ? 1 : 0.15,
+                          ),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          events[i].status == OrderStatus.cancelled
+                              ? LucideIcons.x
+                              : LucideIcons.check,
+                          size: 14,
+                          color: i == 0 ? Colors.white : events[i].status.color,
+                        ),
+                      ),
+                      if (i < events.length - 1)
+                        Expanded(
+                          child: Container(width: 2, color: AppColors.border),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 18, top: 3),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            events[i].status.label,
+                            style: AppText.sans(14, weight: FontWeight.w700),
+                          ),
+                          Text(
+                            formatDateTime(events[i].at),
+                            style: AppText.sans(
+                              12.5,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                          if (events[i].note.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
+                              child: Text(
+                                '“${events[i].note}”',
+                                style: AppText.sans(
+                                  13,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusPanel extends StatefulWidget {
+  final Order order;
+  const _StatusPanel({super.key, required this.order});
+
+  @override
+  State<_StatusPanel> createState() => _StatusPanelState();
+}
+
+class _StatusPanelState extends State<_StatusPanel> {
+  late OrderStatus _status = widget.order.status;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  OrderStatus? get _next {
+    final o = widget.order;
+    if (!o.status.isOpen) return null;
+    final i = OrderStatus.pipeline.indexOf(o.status);
+    return OrderStatus.pipeline[i + 1];
+  }
+
+  Future<void> _apply(OrderStatus s) async {
+    final o = widget.order;
+    if (s == o.status) {
+      showToast(
+        context,
+        'Order is already "${s.label}"',
+        icon: LucideIcons.info,
+      );
+      return;
+    }
+    if (s == OrderStatus.cancelled) {
+      final ok = await confirmDialog(
+        context,
+        title: 'Cancel order ${o.id}?',
+        message: o.paymentStatus == PaymentStatus.paid
+            ? 'The customer paid online, so the payment will be marked as refunded.'
+            : 'The order will be cancelled and its invoice voided.',
+        confirmLabel: 'Cancel order',
+      );
+      if (!ok || !mounted) return;
+    }
+    context.read<OrderStore>().updateStatus(o, s, note: _note.text.trim());
+    showToast(context, '${o.id} marked as ${s.label}');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final next = _next;
+    return Panel(
+      title: 'Update status',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (next != null) ...[
+            SizedBox(
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: () => _apply(next),
+                icon: const Icon(LucideIcons.arrowRight, size: 17),
+                label: Text('Mark as ${next.label}'),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Or set any status',
+              style: AppText.sans(12.5, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 8),
+          ],
+          DropdownButtonFormField<OrderStatus>(
+            isExpanded: true,
+            initialValue: _status,
+            decoration: const InputDecoration(labelText: 'Status'),
+            items: [
+              for (final s in OrderStatus.values)
+                DropdownMenuItem(
+                  value: s,
+                  child: Row(
+                    children: [
+                      Icon(Icons.circle, size: 10, color: s.color),
+                      const SizedBox(width: 8),
+                      Text(s.label),
+                    ],
+                  ),
+                ),
+            ],
+            onChanged: (v) => setState(() => _status = v ?? _status),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _note,
+            decoration: const InputDecoration(
+              labelText: 'Note (optional)',
+              hintText: 'e.g. Driver Ahmed, slot 4–6 PM',
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: () => _apply(_status),
+            child: const Text('Save status'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CustomerPanel extends StatelessWidget {
+  final Order order;
+  const _CustomerPanel({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    Widget line(IconData i, String t) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(i, size: 16, color: AppColors.textSecondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: SelectableText(t, style: AppText.sans(13.5, height: 1.4)),
+          ),
+        ],
+      ),
+    );
+    return Panel(
+      title: 'Customer & delivery',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          line(LucideIcons.user, o.customer.name),
+          line(LucideIcons.mail, o.customer.email),
+          line(LucideIcons.phone, o.customer.phone),
+          line(LucideIcons.mapPin, o.address.lines.join('\n')),
+          line(LucideIcons.truck, o.deliveryMethod),
+        ],
+      ),
+    );
+  }
+}
+
+class _PaymentPanel extends StatelessWidget {
+  final Order order;
+  const _PaymentPanel({required this.order});
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final store = context.read<OrderStore>();
+    return Panel(
+      title: 'Payment',
+      trailing: StatusChip(o.paymentStatus.label, o.paymentStatus.color),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            o.paymentMethod,
+            style: AppText.sans(14, weight: FontWeight.w600),
+          ),
+          Text(
+            'Amount ${qar(o.total)}',
+            style: AppText.sans(13, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
+          if (o.paymentStatus == PaymentStatus.pending &&
+              o.status != OrderStatus.cancelled)
+            OutlinedButton.icon(
+              onPressed: () {
+                store.setPaymentStatus(o, PaymentStatus.paid);
+                showToast(context, 'Payment recorded for ${o.id}');
+              },
+              icon: const Icon(LucideIcons.badgeCheck, size: 17),
+              label: const Text('Mark as paid'),
+            ),
+          if (o.paymentStatus == PaymentStatus.paid)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.error,
+                side: const BorderSide(color: AppColors.error),
+              ),
+              onPressed: () async {
+                final ok = await confirmDialog(
+                  context,
+                  title: 'Refund ${qar(o.total)}?',
+                  message: 'Marks this payment as refunded. No real money moves in the prototype.',
+                  confirmLabel: 'Refund',
+                );
+                if (ok && context.mounted) {
+                  store.setPaymentStatus(o, PaymentStatus.refunded);
+                  showToast(context, 'Refund recorded for ${o.id}');
+                }
+              },
+              icon: const Icon(LucideIcons.undo2, size: 17),
+              label: const Text('Refund'),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NotePanel extends StatefulWidget {
+  final Order order;
+  const _NotePanel({super.key, required this.order});
+
+  @override
+  State<_NotePanel> createState() => _NotePanelState();
+}
+
+class _NotePanelState extends State<_NotePanel> {
+  late final _c = TextEditingController(text: widget.order.internalNote);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Panel(
+      title: 'Internal note',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _c,
+            minLines: 2,
+            maxLines: 4,
+            decoration: const InputDecoration(
+              hintText: 'Visible to admins only',
+            ),
+          ),
+          const SizedBox(height: 10),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () {
+                context.read<OrderStore>().setNote(
+                  widget.order,
+                  _c.text.trim(),
+                );
+                showToast(context, 'Note saved');
+              },
+              child: const Text('Save note'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

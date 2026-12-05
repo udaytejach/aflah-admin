@@ -1,0 +1,630 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:provider/provider.dart';
+
+import '../models/product.dart';
+import '../state/catalog_store.dart';
+import '../theme/app_theme.dart';
+import '../widgets/common.dart';
+import 'not_found_screen.dart';
+
+const _badges = ['None', 'Best Seller', 'New Launch', 'Low GI'];
+const _tagOptions = [
+  'Cold-Pressed',
+  'Gluten-Free',
+  'Zero Preservatives',
+  'Vegan',
+  'High Protein',
+  'Low GI',
+  'Diabetic Friendly',
+];
+
+/// Add (productId == null) or edit a product.
+class ProductFormScreen extends StatefulWidget {
+  final String? productId;
+  const ProductFormScreen({super.key, this.productId});
+
+  @override
+  State<ProductFormScreen> createState() => _ProductFormScreenState();
+}
+
+class _VariantRow {
+  final label = TextEditingController();
+  final price = TextEditingController();
+  final sku = TextEditingController();
+  final stock = TextEditingController();
+
+  _VariantRow([ProductVariant? v]) {
+    if (v != null) {
+      label.text = v.label;
+      price.text = v.price == 0 ? '' : v.price.toStringAsFixed(2);
+      sku.text = v.sku;
+      stock.text = '${v.stock}';
+    }
+  }
+
+  void dispose() {
+    for (final c in [label, price, sku, stock]) {
+      c.dispose();
+    }
+  }
+}
+
+class _ProductFormScreenState extends State<ProductFormScreen> {
+  final _form = GlobalKey<FormState>();
+  Product? _draft;
+  bool _missing = false;
+
+  final _name = TextEditingController();
+  final _short = TextEditingController();
+  final _desc = TextEditingController();
+  final _region = TextEditingController();
+  final _imageInput = TextEditingController();
+  final _variants = <_VariantRow>[];
+  List<String> _images = [];
+  Set<String> _tags = {};
+  String _categoryId = '';
+  String _badge = 'None';
+  bool _active = true;
+  bool _bestseller = false;
+
+  bool get _isNew => widget.productId == null;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_draft != null || _missing) return;
+    final store = context.read<CatalogStore>();
+    final source = _isNew
+        ? store.blankProduct()
+        : store.productById(widget.productId!)?.copy();
+    if (source == null) {
+      _missing = true;
+      return;
+    }
+    _draft = source;
+    _name.text = source.name;
+    _short.text = source.shortDescription;
+    _desc.text = source.description;
+    _region.text = source.region;
+    _images = [...source.imageUrls];
+    _tags = {...source.tags};
+    _categoryId = source.categoryId;
+    _badge = source.badge ?? 'None';
+    _active = source.isActive;
+    _bestseller = source.isBestseller;
+    _variants.addAll(source.variants.map(_VariantRow.new));
+  }
+
+  @override
+  void dispose() {
+    for (final c in [_name, _short, _desc, _region, _imageInput]) {
+      c.dispose();
+    }
+    for (final v in _variants) {
+      v.dispose();
+    }
+    super.dispose();
+  }
+
+  void _save() {
+    if (!(_form.currentState?.validate() ?? false)) {
+      showToast(
+        context,
+        'Please fix the highlighted fields',
+        icon: LucideIcons.circleAlert,
+      );
+      return;
+    }
+    if (_images.isEmpty) {
+      showToast(
+        context,
+        'Add at least one image',
+        icon: LucideIcons.circleAlert,
+      );
+      return;
+    }
+    final store = context.read<CatalogStore>();
+    final id = _isNew
+        ? store.uniqueId(_name.text, store.products.map((p) => p.id))
+        : _draft!.id;
+    final code = id.toUpperCase().replaceAll('-', '');
+    final product = Product(
+      id: id,
+      name: _name.text.trim(),
+      categoryId: _categoryId,
+      shortDescription: _short.text.trim(),
+      description: _desc.text.trim(),
+      region: _region.text.trim(),
+      imageUrls: _images,
+      badge: _badge == 'None' ? null : _badge,
+      isActive: _active,
+      isBestseller: _bestseller,
+      tags: _tags.toList(),
+      variants: [
+        for (final v in _variants)
+          ProductVariant(
+            label: v.label.text.trim(),
+            price: double.parse(v.price.text.trim()),
+            sku: v.sku.text.trim().isEmpty
+                ? 'AFL-$code-${v.label.text.trim().replaceAll(' ', '').toUpperCase()}'
+                : v.sku.text.trim(),
+            stock: int.parse(v.stock.text.trim()),
+          ),
+      ],
+    );
+    store.upsertProduct(product);
+    showToast(context, _isNew ? '"${product.name}" added' : 'Changes saved');
+    context.go('/products');
+  }
+
+  Future<void> _delete() async {
+    final ok = await confirmDialog(
+      context,
+      title: 'Delete "${_draft!.name}"?',
+      message: 'This removes the product from the catalog. Past orders keep their line items.',
+    );
+    if (!ok || !mounted) return;
+    context.read<CatalogStore>().deleteProducts([_draft!.id]);
+    showToast(context, 'Product deleted');
+    context.go('/products');
+  }
+
+  String? _required(String? v) =>
+      (v == null || v.trim().isEmpty) ? 'Required' : null;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_missing) return const NotFoundScreen();
+    final store = context.watch<CatalogStore>();
+    final wide = MediaQuery.sizeOf(context).width > 1100;
+
+    final details = Panel(
+      title: 'Details',
+      child: Column(
+        children: [
+          TextFormField(
+            controller: _name,
+            decoration: const InputDecoration(labelText: 'Product name'),
+            validator: _required,
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: store.categoryById(_categoryId) == null
+                ? null
+                : _categoryId,
+            decoration: const InputDecoration(labelText: 'Category'),
+            items: [
+              for (final c in store.categories)
+                DropdownMenuItem(value: c.id, child: Text(c.name)),
+            ],
+            validator: (v) => v == null ? 'Choose a category' : null,
+            onChanged: (v) => setState(() => _categoryId = v ?? _categoryId),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _short,
+            decoration: const InputDecoration(
+              labelText: 'Short description (shown on cards)',
+            ),
+            validator: _required,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _desc,
+            minLines: 4,
+            maxLines: 8,
+            decoration: const InputDecoration(
+              labelText: 'Full description',
+              alignLabelWithHint: true,
+            ),
+            validator: _required,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _region,
+            decoration: const InputDecoration(
+              labelText: 'Farm origin / region',
+              hintText: 'e.g. Anantapur, Andhra Pradesh',
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final variants = Panel(
+      title: 'Sizes, prices & stock',
+      trailing: TextButton.icon(
+        onPressed: () => setState(() => _variants.add(_VariantRow())),
+        icon: const Icon(LucideIcons.plus, size: 16),
+        label: const Text('Add size'),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < _variants.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _VariantEditor(
+                key: ObjectKey(_variants[i]),
+                row: _variants[i],
+                index: i,
+                canRemove: _variants.length > 1,
+                onRemove: () => setState(() => _variants.removeAt(i).dispose()),
+              ),
+            ),
+          Text(
+            'Leave SKU empty to generate one. Sizes with fewer than $lowStockThreshold units are flagged as low stock.',
+            style: AppText.sans(12, color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+
+    final media = Panel(
+      title: 'Images',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (var i = 0; i < _images.length; i++)
+                Stack(
+                  children: [
+                    NetThumb(_images[i], size: 88, radius: 10),
+                    if (i == 0)
+                      Positioned(
+                        left: 4,
+                        bottom: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primary,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            'Cover',
+                            style: AppText.sans(
+                              10,
+                              weight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Material(
+                        color: Colors.white,
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () => setState(() => _images.removeAt(i)),
+                          child: const Padding(
+                            padding: EdgeInsets.all(4),
+                            child: Icon(
+                              LucideIcons.x,
+                              size: 14,
+                              semanticLabel: 'Remove image',
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _imageInput,
+                  decoration: const InputDecoration(
+                    labelText: 'Image URL',
+                    hintText: 'https://…',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                ),
+                onPressed: () {
+                  final url = _imageInput.text.trim();
+                  if (!url.startsWith('http')) {
+                    showToast(
+                      context,
+                      'Enter a full image URL',
+                      icon: LucideIcons.circleAlert,
+                    );
+                    return;
+                  }
+                  setState(() {
+                    _images.add(url);
+                    _imageInput.clear();
+                  });
+                },
+                child: const Text('Add'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'After the Firebase integration, images will be uploaded to Firebase Storage instead.',
+            style: AppText.sans(12, color: AppColors.textSecondary),
+          ),
+        ],
+      ),
+    );
+
+    final publishing = Panel(
+      title: 'Store settings',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Visible in store',
+              style: AppText.sans(14, weight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              'Hidden products are kept but not shown to customers',
+              style: AppText.sans(12.5, color: AppColors.textSecondary),
+            ),
+            value: _active,
+            onChanged: (v) => setState(() => _active = v),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              'Bestseller',
+              style: AppText.sans(14, weight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              'Featured in the home page carousel',
+              style: AppText.sans(12.5, color: AppColors.textSecondary),
+            ),
+            value: _bestseller,
+            onChanged: (v) => setState(() => _bestseller = v),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _badges.contains(_badge) ? _badge : 'None',
+            decoration: const InputDecoration(labelText: 'Badge'),
+            items: [
+              for (final b in _badges)
+                DropdownMenuItem(value: b, child: Text(b)),
+            ],
+            onChanged: (v) => setState(() => _badge = v ?? 'None'),
+          ),
+          const SizedBox(height: 14),
+          Text('Tags', style: AppText.sans(13, weight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final t in {..._tagOptions, ..._tags})
+                FilterChip(
+                  label: Text(t),
+                  selected: _tags.contains(t),
+                  showCheckmark: false,
+                  labelStyle: AppText.sans(
+                    12.5,
+                    weight: FontWeight.w600,
+                    color: _tags.contains(t)
+                        ? Colors.white
+                        : AppColors.textPrimary,
+                  ),
+                  onSelected: (v) =>
+                      setState(() => v ? _tags.add(t) : _tags.remove(t)),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return Form(
+      key: _form,
+      child: PageBody(
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => context.go('/products'),
+              icon: const Icon(LucideIcons.arrowLeft, size: 16),
+              label: const Text('All products'),
+            ),
+          ),
+          const SizedBox(height: 6),
+          PageHeader(
+            title: _isNew ? 'Add product' : 'Edit product',
+            subtitle: _isNew ? 'Create a new catalog item' : _draft!.name,
+            actions: [
+              if (!_isNew)
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.error,
+                    side: const BorderSide(color: AppColors.error),
+                  ),
+                  onPressed: _delete,
+                  icon: const Icon(LucideIcons.trash2, size: 17),
+                  label: const Text('Delete'),
+                ),
+              OutlinedButton(
+                onPressed: () => context.go('/products'),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: _save,
+                icon: const Icon(LucideIcons.save, size: 17),
+                label: Text(_isNew ? 'Create product' : 'Save changes'),
+              ),
+            ],
+          ),
+          if (wide)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: Column(
+                    children: [details, const SizedBox(height: 16), variants],
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 2,
+                  child: Column(
+                    children: [media, const SizedBox(height: 16), publishing],
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            details,
+            const SizedBox(height: 16),
+            variants,
+            const SizedBox(height: 16),
+            media,
+            const SizedBox(height: 16),
+            publishing,
+          ],
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              OutlinedButton(
+                onPressed: () => context.go('/products'),
+                child: const Text('Cancel'),
+              ),
+              const SizedBox(width: 10),
+              ElevatedButton.icon(
+                onPressed: _save,
+                icon: const Icon(LucideIcons.save, size: 17),
+                label: Text(_isNew ? 'Create product' : 'Save changes'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VariantEditor extends StatelessWidget {
+  final _VariantRow row;
+  final int index;
+  final bool canRemove;
+  final VoidCallback onRemove;
+  const _VariantEditor({
+    super.key,
+    required this.row,
+    required this.index,
+    required this.canRemove,
+    required this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    String? req(String? v) =>
+        (v == null || v.trim().isEmpty) ? 'Required' : null;
+    final fields = [
+      TextFormField(
+        controller: row.label,
+        decoration: const InputDecoration(labelText: 'Size', hintText: '500 g'),
+        validator: req,
+      ),
+      TextFormField(
+        controller: row.price,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(labelText: 'Price (QAR)'),
+        validator: (v) {
+          final d = double.tryParse(v?.trim() ?? '');
+          return d == null || d <= 0 ? 'Enter a price' : null;
+        },
+      ),
+      TextFormField(
+        controller: row.stock,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: 'Stock'),
+        validator: (v) {
+          final n = int.tryParse(v?.trim() ?? '');
+          return n == null || n < 0 ? 'Whole number' : null;
+        },
+      ),
+      TextFormField(
+        controller: row.sku,
+        decoration: const InputDecoration(labelText: 'SKU (optional)'),
+      ),
+    ];
+    final remove = IconButton(
+      tooltip: 'Remove size',
+      onPressed: canRemove ? onRemove : null,
+      icon: Icon(
+        LucideIcons.trash2,
+        size: 17,
+        color: canRemove ? AppColors.error : AppColors.border,
+      ),
+    );
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: LayoutBuilder(
+        builder: (context, c) => c.maxWidth < 560
+            ? Column(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Size ${index + 1}',
+                          style: AppText.sans(13, weight: FontWeight.w700),
+                        ),
+                      ),
+                      remove,
+                    ],
+                  ),
+                  for (final f in fields)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: f,
+                    ),
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 2, child: fields[0]),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 2, child: fields[1]),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 2, child: fields[2]),
+                  const SizedBox(width: 8),
+                  Expanded(flex: 4, child: fields[3]),
+                  remove,
+                ],
+              ),
+      ),
+    );
+  }
+}
