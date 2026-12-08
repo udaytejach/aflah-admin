@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
 
 /// Fulfilment pipeline. Matches the storefront's order tracker, plus
@@ -24,6 +25,9 @@ enum OrderStatus {
     outForDelivery,
     delivered,
   ];
+
+  static OrderStatus parse(Object? name) =>
+      values.firstWhere((s) => s.name == name, orElse: () => placed);
 }
 
 enum PaymentStatus {
@@ -34,16 +38,26 @@ enum PaymentStatus {
   final String label;
   final Color color;
   const PaymentStatus(this.label, this.color);
+
+  static PaymentStatus parse(Object? name) =>
+      values.firstWhere((s) => s.name == name, orElse: () => pending);
 }
 
 class Customer {
   final String name;
   final String email;
   final String phone;
+
+  /// Business owners order under their business name.
+  final bool isBusiness;
+  final String businessName;
+
   const Customer({
     required this.name,
     required this.email,
     required this.phone,
+    this.isBusiness = false,
+    this.businessName = '',
   });
 }
 
@@ -92,6 +106,16 @@ class OrderLine {
   });
 
   double get total => unitPrice * quantity;
+
+  factory OrderLine.fromMap(Map<String, dynamic> m) => OrderLine(
+    productId: '${m['productId'] ?? ''}',
+    name: '${m['name'] ?? ''}',
+    variant: '${m['variant'] ?? ''}',
+    sku: '${m['sku'] ?? ''}',
+    quantity: ((m['quantity'] as num?) ?? 0).toInt(),
+    unitPrice: ((m['unitPrice'] as num?) ?? 0).toDouble(),
+    imageUrl: '${m['imageUrl'] ?? ''}',
+  );
 }
 
 class StatusEvent {
@@ -99,7 +123,21 @@ class StatusEvent {
   final DateTime at;
   final String note;
   const StatusEvent(this.status, this.at, [this.note = '']);
+
+  factory StatusEvent.fromMap(Map<String, dynamic> m) => StatusEvent(
+    OrderStatus.parse(m['status']),
+    _date(m['at']) ?? DateTime.now(),
+    '${m['note'] ?? ''}',
+  );
+
+  Map<String, Object?> toMap() => {
+    'status': status.name,
+    'at': Timestamp.fromDate(at),
+    if (note.isNotEmpty) 'note': note,
+  };
 }
+
+DateTime? _date(Object? v) => v is Timestamp ? v.toDate() : null;
 
 class Order {
   final String id;
@@ -116,6 +154,13 @@ class Order {
   final List<StatusEvent> history;
   String internalNote;
 
+  /// Whether this order's quantities have been taken out of product stock.
+  /// Set together with the stock change, so it is never applied twice.
+  bool stockDeducted;
+
+  /// Delivered goods have left the warehouse; nothing else holds stock.
+  bool get shouldDeductStock => status == OrderStatus.delivered;
+
   Order({
     required this.id,
     required this.invoiceNo,
@@ -130,6 +175,7 @@ class Order {
     required this.status,
     required this.history,
     this.internalNote = '',
+    this.stockDeducted = false,
   });
 
   double get subtotal => lines.fold(0, (s, l) => s + l.total);
@@ -138,4 +184,59 @@ class Order {
 
   /// Revenue counted in reports (cancelled orders excluded).
   double get revenue => status == OrderStatus.cancelled ? 0 : total;
+
+  /// An order placed on the storefront (`orders/{POU_000001}`). The order
+  /// number doubles as the invoice number.
+  factory Order.fromMap(String id, Map<String, dynamic> m) {
+    final c = Map<String, dynamic>.from((m['customer'] as Map?) ?? const {});
+    final a = Map<String, dynamic>.from((m['address'] as Map?) ?? const {});
+    final placedOn = _date(m['createdAt']) ?? DateTime.now();
+    final history = [
+      for (final e in (m['history'] as List?) ?? const [])
+        StatusEvent.fromMap(Map<String, dynamic>.from(e as Map)),
+    ];
+    final phone = '${c['phone'] ?? ''}'.trim();
+    return Order(
+      id: id,
+      invoiceNo: id,
+      placedOn: placedOn,
+      customer: Customer(
+        name: '${c['name'] ?? a['name'] ?? ''}',
+        email: '${c['email'] ?? ''}',
+        // The delivery contact's number when the account has none.
+        phone: phone.isNotEmpty ? phone : '${a['phone'] ?? ''}',
+        isBusiness: c['type'] == 'business',
+        businessName: '${c['businessName'] ?? ''}',
+      ),
+      address: Address(
+        line1: '${a['line1'] ?? ''}',
+        line2: '${a['line2'] ?? ''}',
+        area: '${a['area'] ?? ''}',
+        zone: '${a['zone'] ?? ''}',
+        city: '${a['city'] ?? 'Doha'}',
+      ),
+      lines: [
+        for (final l in (m['lines'] as List?) ?? const [])
+          OrderLine.fromMap(Map<String, dynamic>.from(l as Map)),
+      ],
+      shipping: ((m['shipping'] as num?) ?? 0).toDouble(),
+      deliveryMethod: '${m['deliveryMethod'] ?? 'Delivery'}',
+      paymentMethod: '${m['paymentMethod'] ?? ''}',
+      paymentStatus: PaymentStatus.parse(m['paymentStatus']),
+      status: OrderStatus.parse(m['status']),
+      history: history.isEmpty
+          ? [StatusEvent(OrderStatus.placed, placedOn)]
+          : history,
+      internalNote: '${m['internalNote'] ?? ''}',
+      stockDeducted: m['stockDeducted'] == true,
+    );
+  }
+
+  /// The fields the admin panel may change.
+  Map<String, Object?> fulfilmentMap() => {
+    'status': status.name,
+    'paymentStatus': paymentStatus.name,
+    'history': [for (final e in history) e.toMap()],
+    'internalNote': internalNote,
+  };
 }

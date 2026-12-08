@@ -1,0 +1,1472 @@
+{
+  "source": "Aflah Tech Trading - Product List for Website.pdf",
+  "categories": [
+    {
+      "id": "tea-coffee",
+      "name": "Tea & Coffee",
+      "shortName": "Tea & Coffee",
+      "description": "Organic tea and coffee powders for your daily cup.",
+      "imageUrl": "https://images.unsplash.com/photo-1447933601403-0c6688de566e?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 1,
+      "subcategories": [
+        "Organic"
+      ]
+    },
+    {
+      "id": "rice",
+      "name": "Rice",
+      "shortName": "Rice",
+      "description": "Organic long-grain basmati rice.",
+      "imageUrl": "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 2,
+      "subcategories": [
+        "Organic"
+      ]
+    },
+    {
+      "id": "pulses",
+      "name": "Pulses",
+      "shortName": "Pulses",
+      "description": "Organic and everyday dals, beans and chana.",
+      "imageUrl": "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 3,
+      "subcategories": [
+        "Organic",
+        "General Grocery"
+      ]
+    },
+    {
+      "id": "flours",
+      "name": "Flours",
+      "shortName": "Flours",
+      "description": "Organic flours and jaggery powder.",
+      "imageUrl": "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 4,
+      "subcategories": [
+        "Organic",
+        "General Grocery"
+      ]
+    },
+    {
+      "id": "bakery",
+      "name": "Bakery",
+      "shortName": "Bakery",
+      "description": "Organic cocoa and vanilla for baking.",
+      "imageUrl": "https://images.unsplash.com/photo-1606914501449-5a96b6ce24ca?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 5,
+      "subcategories": [
+        "Organic"
+      ]
+    },
+    {
+      "id": "super-food",
+      "name": "Super Food",
+      "shortName": "Super Food",
+      "description": "Organic seeds and powders: moringa, ashwagandha, chia and flax.",
+      "imageUrl": "https://images.unsplash.com/photo-1490474418585-ba9bad8fd0ea?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 6,
+      "subcategories": [
+        "Organic"
+      ]
+    },
+    {
+      "id": "millet",
+      "name": "Millet",
+      "shortName": "Millet",
+      "description": "Organic millets and quinoa.",
+      "imageUrl": "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 7,
+      "subcategories": [
+        "Organic"
+      ]
+    },
+    {
+      "id": "ghee",
+      "name": "Ghee",
+      "shortName": "Ghee",
+      "description": "Pure desi ghee.",
+      "imageUrl": "https://images.unsplash.com/photo-1471193945509-9ad0617afabf?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 8,
+      "subcategories": [
+        "Organic"
+      ]
+    },
+    {
+      "id": "cold-pressed-oils",
+      "name": "Cold Pressed Oils",
+      "shortName": "Cold Pressed Oils",
+      "description": "Organic cold-pressed cooking oils.",
+      "imageUrl": "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 9,
+      "subcategories": [
+        "Organic"
+      ]
+    },
+    {
+      "id": "spices",
+      "name": "Spices",
+      "shortName": "Spices",
+      "description": "Organic whole and ground spices, and Kashmiri saffron.",
+      "imageUrl": "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80",
+      "isActive": true,
+      "sortOrder": 10,
+      "subcategories": [
+        "Organic"
+      ]
+    }
+  ],
+  "products": [
+    {
+      "id": "pure-and-sure-organic-coffee-powder-bold",
+      "name": "Pure & Sure Organic Coffee Powder Bold",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "tea-coffee",
+      "shortDescription": "Pure & Sure · 200 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1447933601403-0c6688de566e?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "200 g",
+          "price": 16.0,
+          "sku": "8906047000190",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 1
+    },
+    {
+      "id": "pure-and-sure-organic-filter-coffee-powder-smooth",
+      "name": "Pure & Sure Organic Filter Coffee Powder Smooth",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "tea-coffee",
+      "shortDescription": "Pure & Sure · 200 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1447933601403-0c6688de566e?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "200 g",
+          "price": 19.0,
+          "sku": "8906047000206",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 2
+    },
+    {
+      "id": "pure-and-sure-organic-tea-powder",
+      "name": "Pure & Sure Organic Tea Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "tea-coffee",
+      "shortDescription": "Pure & Sure · 250 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1447933601403-0c6688de566e?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "250 g",
+          "price": 18.0,
+          "sku": "8906047000411",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 3
+    },
+    {
+      "id": "pure-and-sure-organic-basmati-rice",
+      "name": "Pure & Sure Organic Basmati Rice",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "rice",
+      "shortDescription": "Pure & Sure · 1 kg",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "1 kg",
+          "price": 18.0,
+          "sku": "8906047000343",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 4
+    },
+    {
+      "id": "pure-and-sure-organic-moong-dal",
+      "name": "Pure & Sure Organic Moong Dal",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "pulses",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 10.0,
+          "sku": "8906047000213",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 5
+    },
+    {
+      "id": "pure-and-sure-organic-chana-dal",
+      "name": "Pure & Sure Organic Chana Dal",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "pulses",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 8.0,
+          "sku": "8906047000237",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 6
+    },
+    {
+      "id": "pure-and-sure-organic-masoor-dal",
+      "name": "Pure & Sure Organic Masoor Dal",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "pulses",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 9.0,
+          "sku": "8906047000510",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 7
+    },
+    {
+      "id": "pure-and-sure-organic-toor-dal",
+      "name": "Pure & Sure Organic Toor Dal",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "pulses",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 12.0,
+          "sku": "8906047000244",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 8
+    },
+    {
+      "id": "pure-and-sure-organic-kidney-beans",
+      "name": "Pure & Sure Organic Kidney Beans",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "pulses",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 12.0,
+          "sku": "8906047000589",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 9
+    },
+    {
+      "id": "pure-and-sure-organic-kabuli-chana",
+      "name": "Pure & Sure Organic Kabuli Chana",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "pulses",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 13.0,
+          "sku": "8906047000534",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 10
+    },
+    {
+      "id": "pure-and-sure-organic-ragi-flour",
+      "name": "Pure & Sure Organic Ragi Flour",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "flours",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 6.5,
+          "sku": "8906047001562",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 11
+    },
+    {
+      "id": "pure-and-sure-organic-rice-flour",
+      "name": "Pure & Sure Organic Rice Flour",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "flours",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 6.0,
+          "sku": "8906047001579",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 12
+    },
+    {
+      "id": "pure-and-sure-organic-jowar-flour",
+      "name": "Pure & Sure Organic Jowar Flour",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "flours",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 6.5,
+          "sku": "8906047001586",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 13
+    },
+    {
+      "id": "pure-and-sure-organic-besan-flour",
+      "name": "Pure & Sure Organic Besan Flour",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "flours",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 8.5,
+          "sku": "8906047001609",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 14
+    },
+    {
+      "id": "pure-and-sure-organic-jaggery-powder",
+      "name": "Pure & Sure Organic Jaggery Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "flours",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 9.5,
+          "sku": "8906047002057",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 15
+    },
+    {
+      "id": "pure-and-sure-organic-cocoa-powder",
+      "name": "Pure & Sure Organic Cocoa Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "bakery",
+      "shortDescription": "Pure & Sure · 200 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1606914501449-5a96b6ce24ca?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "200 g",
+          "price": 36.0,
+          "sku": "8906047001777",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 16
+    },
+    {
+      "id": "pure-and-sure-organic-moringa-powder",
+      "name": "Pure & Sure Organic Moringa Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "super-food",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1490474418585-ba9bad8fd0ea?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 15.0,
+          "sku": "8906047002170",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 17
+    },
+    {
+      "id": "pure-and-sure-organic-ashwagandha-powder",
+      "name": "Pure & Sure Organic Ashwagandha Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "super-food",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1490474418585-ba9bad8fd0ea?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 22.0,
+          "sku": "8906047002255",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 18
+    },
+    {
+      "id": "pure-and-sure-organic-chia-seeds",
+      "name": "Pure & Sure Organic Chia Seeds",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "super-food",
+      "shortDescription": "Pure & Sure · 150 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1490474418585-ba9bad8fd0ea?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "150 g",
+          "price": 10.0,
+          "sku": "8906047001357",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 19
+    },
+    {
+      "id": "pure-and-sure-organic-flax-seeds",
+      "name": "Pure & Sure Organic Flax Seeds",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "super-food",
+      "shortDescription": "Pure & Sure · 150 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1490474418585-ba9bad8fd0ea?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "150 g",
+          "price": 8.0,
+          "sku": "8906047001142",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 20
+    },
+    {
+      "id": "pure-and-sure-organic-kodo-millet",
+      "name": "Pure & Sure Organic Kodo Millet",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "millet",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 10.0,
+          "sku": "8906047001494",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 21
+    },
+    {
+      "id": "pure-and-sure-organic-foxtail-millet",
+      "name": "Pure & Sure Organic Foxtail Millet",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "millet",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 10.0,
+          "sku": "8906047001500",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 22
+    },
+    {
+      "id": "pure-and-sure-organic-banyard-millet",
+      "name": "Pure & Sure Organic Banyard Millet",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "millet",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 10.0,
+          "sku": "8906047001524",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 23
+    },
+    {
+      "id": "pure-and-sure-organic-little-millet",
+      "name": "Pure & Sure Organic Little Millet",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "millet",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 11.0,
+          "sku": "8906047001531",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 24
+    },
+    {
+      "id": "pure-and-sure-organic-quinoa-seeds",
+      "name": "Pure & Sure Organic Quinoa Seeds",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "millet",
+      "shortDescription": "Pure & Sure · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1574323347407-f5e1ad6d020b?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 13.0,
+          "sku": "8906047001128",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 25
+    },
+    {
+      "id": "pure-and-sure-organic-vanilla-powder",
+      "name": "Pure & Sure Organic Vanilla Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "bakery",
+      "shortDescription": "Pure & Sure · 10 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1606914501449-5a96b6ce24ca?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "10 g",
+          "price": 41.0,
+          "sku": "8906047001746",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 26
+    },
+    {
+      "id": "pure-and-sure-desi-ghee",
+      "name": "Pure & Sure Desi Ghee",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "ghee",
+      "shortDescription": "Pure & Sure · 250 ml",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1471193945509-9ad0617afabf?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "250 ml",
+          "price": 28.0,
+          "sku": "8906047001968",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [],
+      "sortOrder": 27
+    },
+    {
+      "id": "pure-and-sure-organic-coconut-oil",
+      "name": "Pure & Sure Organic Coconut Oil",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "cold-pressed-oils",
+      "shortDescription": "Pure & Sure · 500 ml",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 ml",
+          "price": 25.0,
+          "sku": "8906047001227",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic",
+        "Cold-Pressed"
+      ],
+      "sortOrder": 28
+    },
+    {
+      "id": "pure-and-sure-organic-sunflower-oil",
+      "name": "Pure & Sure Organic Sunflower Oil",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "cold-pressed-oils",
+      "shortDescription": "Pure & Sure · 1 L",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "1 L",
+          "price": 26.0,
+          "sku": "8906047000626",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic",
+        "Cold-Pressed"
+      ],
+      "sortOrder": 29
+    },
+    {
+      "id": "pure-and-sure-organic-mustard-oil",
+      "name": "Pure & Sure Organic Mustard Oil",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "cold-pressed-oils",
+      "shortDescription": "Pure & Sure · 1 L",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "1 L",
+          "price": 24.0,
+          "sku": "8906047000596",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic",
+        "Cold-Pressed"
+      ],
+      "sortOrder": 30
+    },
+    {
+      "id": "pure-and-sure-organic-sesame-oil",
+      "name": "Pure & Sure Organic Sesame Oil",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "cold-pressed-oils",
+      "shortDescription": "Pure & Sure · 1 L",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "1 L",
+          "price": 30.0,
+          "sku": "8906047001364",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic",
+        "Cold-Pressed"
+      ],
+      "sortOrder": 31
+    },
+    {
+      "id": "pure-and-sure-organic-groundnut-oil",
+      "name": "Pure & Sure Organic Groundnut Oil",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "cold-pressed-oils",
+      "shortDescription": "Pure & Sure · 1 L",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "1 L",
+          "price": 30.0,
+          "sku": "8906047000497",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic",
+        "Cold-Pressed"
+      ],
+      "sortOrder": 32
+    },
+    {
+      "id": "pure-and-sure-organic-turmeric-powder",
+      "name": "Pure & Sure Organic Turmeric Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 10.0,
+          "sku": "8906047000022",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 33
+    },
+    {
+      "id": "pure-and-sure-organic-chilli-powder",
+      "name": "Pure & Sure Organic Chilli Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 11.0,
+          "sku": "8906047000039",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 34
+    },
+    {
+      "id": "pure-and-sure-organic-black-pepper-whole",
+      "name": "Pure & Sure Organic Black Pepper Whole",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 10.0,
+          "sku": "8906047000046",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 35
+    },
+    {
+      "id": "pure-and-sure-organic-fennel-seeds",
+      "name": "Pure & Sure Organic Fennel Seeds",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 10.0,
+          "sku": "8906047000121",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 36
+    },
+    {
+      "id": "pure-and-sure-organic-cumin-whole",
+      "name": "Pure & Sure Organic Cumin Whole",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 11.0,
+          "sku": "8906047000169",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 37
+    },
+    {
+      "id": "pure-and-sure-organic-cardamom-whole",
+      "name": "Pure & Sure Organic Cardamom Whole",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 50 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "50 g",
+          "price": 18.0,
+          "sku": "8906047000077",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 38
+    },
+    {
+      "id": "pure-and-sure-organic-coriander-powder",
+      "name": "Pure & Sure Organic Coriander Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 8.0,
+          "sku": "8906047000015",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 39
+    },
+    {
+      "id": "pure-and-sure-organic-cinnamon-bark",
+      "name": "Pure & Sure Organic Cinnamon Bark",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 50 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "50 g",
+          "price": 8.0,
+          "sku": "8906047000060",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 40
+    },
+    {
+      "id": "pure-and-sure-organic-black-pepper-powder",
+      "name": "Pure & Sure Organic Black Pepper Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 11.0,
+          "sku": "8906047000053",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 41
+    },
+    {
+      "id": "pure-and-sure-organic-cinnamon-powder",
+      "name": "Pure & Sure Organic Cinnamon Powder",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 50 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "50 g",
+          "price": 11.0,
+          "sku": "8906047002262",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 42
+    },
+    {
+      "id": "pure-and-sure-organic-clove-whole",
+      "name": "Pure & Sure Organic Clove Whole",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 100 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "100 g",
+          "price": 13.0,
+          "sku": "8906047004143",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 43
+    },
+    {
+      "id": "pure-and-sure-saffron-kashmiri",
+      "name": "Pure & Sure Saffron Kashmiri",
+      "brand": "Pure & Sure",
+      "subcategory": "Organic",
+      "categoryId": "spices",
+      "shortDescription": "Pure & Sure · 3 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "3 g",
+          "price": 89.0,
+          "sku": "8906047004433",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [],
+      "sortOrder": 44
+    },
+    {
+      "id": "aflah-toor-dal",
+      "name": "Aflah Toor Dal",
+      "brand": "Aflah",
+      "subcategory": "General Grocery",
+      "categoryId": "pulses",
+      "shortDescription": "Aflah · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 12.0,
+          "sku": "",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [],
+      "sortOrder": 45
+    },
+    {
+      "id": "aflah-organic-kidney-beans",
+      "name": "Aflah Organic Kidney Beans",
+      "brand": "Aflah",
+      "subcategory": "General Grocery",
+      "categoryId": "pulses",
+      "shortDescription": "Aflah · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 12.0,
+          "sku": "",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 46
+    },
+    {
+      "id": "aflah-organic-kabuli-chana",
+      "name": "Aflah Organic Kabuli Chana",
+      "brand": "Aflah",
+      "subcategory": "General Grocery",
+      "categoryId": "pulses",
+      "shortDescription": "Aflah · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1515543904379-3d757afe72e4?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 13.0,
+          "sku": "",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 47
+    },
+    {
+      "id": "aflah-organic-ragi-flour",
+      "name": "Aflah Organic Ragi Flour",
+      "brand": "Aflah",
+      "subcategory": "General Grocery",
+      "categoryId": "flours",
+      "shortDescription": "Aflah · 500 g",
+      "description": "",
+      "region": "",
+      "imageUrls": [
+        "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=900&q=80"
+      ],
+      "variants": [
+        {
+          "label": "500 g",
+          "price": 6.5,
+          "sku": "",
+          "stock": 100
+        }
+      ],
+      "badge": null,
+      "isBestseller": false,
+      "isActive": true,
+      "tags": [
+        "Organic"
+      ],
+      "sortOrder": 48
+    }
+  ]
+}

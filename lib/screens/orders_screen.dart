@@ -38,7 +38,11 @@ List<TableCol<Order>> orderColumns({bool compact = false}) => [
           style: AppText.sans(13.5, weight: FontWeight.w600),
         ),
         Text(
-          o.address.area,
+          o.customer.isBusiness
+              ? 'Business · ${o.customer.businessName.isEmpty ? o.address.area : o.customer.businessName}'
+              : o.address.area,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: AppText.sans(12, color: AppColors.textSecondary),
         ),
       ],
@@ -243,9 +247,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
       destructive: s == OrderStatus.cancelled,
     );
     if (!ok || !mounted) return;
-    store.bulkUpdateStatus(_selected, s);
+    final unpaid = store.orders
+        .where((o) => _selected.contains(o.id))
+        .where((o) => o.status != s && OrderStore.needsPayment(o, s))
+        .length;
+    final done = store.bulkUpdateStatus(_selected, s);
     setState(_selected.clear);
-    showToast(context, '$n orders marked as ${s.label}');
+    showToast(
+      context,
+      unpaid > 0
+          ? '$done orders marked as ${s.label}. $unpaid not delivered: '
+                'mark their payment received first.'
+          : '$done orders marked as ${s.label}',
+    );
   }
 
   @override
@@ -413,7 +427,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
               ],
             ),
           ),
-        if (list.isEmpty)
+        if (store.loading)
+          const Panel(
+            child: Padding(
+              padding: EdgeInsets.all(48),
+              child: Center(child: CircularProgressIndicator()),
+            ),
+          )
+        else if (store.error != null)
+          Panel(
+            child: EmptyState(
+              icon: LucideIcons.cloudOff,
+              title: 'Orders unavailable',
+              message: store.error!,
+            ),
+          )
+        else if (list.isEmpty)
           const Panel(
             child: EmptyState(
               icon: LucideIcons.inbox,

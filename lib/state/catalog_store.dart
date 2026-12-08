@@ -1,23 +1,72 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
 import '../data/repositories.dart';
-import '../data/seed_catalog.dart';
-import '../data/seed_orders.dart' show referenceNow;
 import '../models/category.dart';
 import '../models/product.dart';
 
-/// Categories and products, with create / update / delete.
+/// Placeholder image for new categories and products.
+const placeholderImage =
+    'https://images.unsplash.com/photo-1542838132-92c53300491e'
+    '?auto=format&fit=crop&w=900&q=80';
+
+/// Categories and products, live from the repository (Firestore in the
+/// app). Edits show at once and are saved in the background; the live
+/// stream then confirms them, or puts them back if the save was refused.
 class CatalogStore extends ChangeNotifier {
   final CatalogRepository repo;
   CatalogStore(this.repo);
 
   List<Category> _categories = [];
   List<Product> _products = [];
+  final _subs = <StreamSubscription<Object?>>[];
 
-  /// Seeds synchronously so the prototype has data on first frame.
-  void loadSeed() {
-    _categories = seedCategories();
-    _products = seedProducts();
+  /// Last failed save, for the shell to show. Cleared when read.
+  String? _writeError;
+  String? takeWriteError() {
+    final e = _writeError;
+    _writeError = null;
+    return e;
+  }
+
+  /// Subscribes to the catalog; completes once both lists have loaded.
+  Future<void> start() {
+    final cats = Completer<void>(), prods = Completer<void>();
+    void fail(Object e) => _report('Could not load the catalog: $e');
+    _subs
+      ..add(
+        repo.watchCategories().listen((list) {
+          _categories = list;
+          if (!cats.isCompleted) cats.complete();
+          notifyListeners();
+        }, onError: fail),
+      )
+      ..add(
+        repo.watchProducts().listen((list) {
+          _products = list..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+          if (!prods.isCompleted) prods.complete();
+          notifyListeners();
+        }, onError: fail),
+      );
+    return Future.wait([cats.future, prods.future]);
+  }
+
+  void _save(Future<void> write) {
+    write.catchError((Object e) => _report('Saving failed: $e'));
+  }
+
+  void _report(String message) {
+    _writeError = message;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
   }
 
   List<Category> get categories =>
@@ -37,6 +86,21 @@ class CatalogStore extends ChangeNotifier {
     }
     return null;
   }
+
+  /// Sub-categories offered for [categoryId]: the category's own list, or
+  /// the standard ones if it has none.
+  List<String> subcategoriesOf(String categoryId) {
+    final own = categoryById(categoryId)?.subcategories ?? const [];
+    return own.isEmpty ? subcategories : own;
+  }
+
+  /// Every sub-category in use, for filters.
+  List<String> get allSubcategories => {
+    ...subcategories,
+    for (final c in _categories) ...c.subcategories,
+    for (final p in _products)
+      if (p.subcategory.isNotEmpty) p.subcategory,
+  }.toList();
 
   String categoryName(String id) =>
       categoryById(id)?.shortName ?? 'Uncategorised';
@@ -74,7 +138,7 @@ class CatalogStore extends ChangeNotifier {
       c.sortOrder = _categories.length + 1;
       _categories.add(c);
     }
-    repo.saveCategory(c);
+    _save(repo.saveCategory(c));
     notifyListeners();
   }
 
@@ -84,20 +148,23 @@ class CatalogStore extends ChangeNotifier {
     if (moveProductsTo != null) {
       for (final p in _products.where((p) => p.categoryId == id)) {
         p.categoryId = moveProductsTo;
-        repo.saveProduct(p);
+        _save(repo.saveProduct(p));
       }
     } else {
+      for (final p in _products.where((p) => p.categoryId == id)) {
+        _save(repo.deleteProduct(p.id));
+      }
       _products.removeWhere((p) => p.categoryId == id);
     }
     _categories.removeWhere((c) => c.id == id);
     _renumber();
-    repo.deleteCategory(id);
+    _save(repo.deleteCategory(id));
     notifyListeners();
   }
 
   void toggleCategory(Category c, bool active) {
     c.isActive = active;
-    repo.saveCategory(c);
+    _save(repo.saveCategory(c));
     notifyListeners();
   }
 
@@ -110,13 +177,18 @@ class CatalogStore extends ChangeNotifier {
     for (var k = 0; k < list.length; k++) {
       list[k].sortOrder = k + 1;
     }
+    _save(Future.wait([for (final c in list) repo.saveCategory(c)]));
     notifyListeners();
   }
 
+  /// Closes gaps in the category order after a delete.
   void _renumber() {
     final list = categories;
     for (var k = 0; k < list.length; k++) {
-      list[k].sortOrder = k + 1;
+      if (list[k].sortOrder != k + 1) {
+        list[k].sortOrder = k + 1;
+        _save(repo.saveCategory(list[k]));
+      }
     }
   }
 
@@ -129,7 +201,7 @@ class CatalogStore extends ChangeNotifier {
     } else {
       _products.insert(0, p);
     }
-    repo.saveProduct(p);
+    _save(repo.saveProduct(p));
     notifyListeners();
   }
 
@@ -137,7 +209,7 @@ class CatalogStore extends ChangeNotifier {
     final set = ids.toSet();
     _products.removeWhere((p) => set.contains(p.id));
     for (final id in set) {
-      repo.deleteProduct(id);
+      _save(repo.deleteProduct(id));
     }
     notifyListeners();
   }
@@ -146,7 +218,7 @@ class CatalogStore extends ChangeNotifier {
     final set = ids.toSet();
     for (final p in _products.where((p) => set.contains(p.id))) {
       p.isActive = active;
-      repo.saveProduct(p);
+      _save(repo.saveProduct(p));
     }
     notifyListeners();
   }
@@ -158,11 +230,13 @@ class CatalogStore extends ChangeNotifier {
     shortDescription: '',
     description: '',
     region: '',
-    imageUrls: [unsplash('1542838132-92c53300491e')],
+    brand: 'Aflah',
+    subcategory: 'Organic',
+    imageUrls: [placeholderImage],
     variants: [ProductVariant(label: '500 g', price: 0, sku: '', stock: 0)],
     tags: const [],
   );
 
   /// Used in exports.
-  DateTime get now => referenceNow;
+  DateTime get now => DateTime.now();
 }

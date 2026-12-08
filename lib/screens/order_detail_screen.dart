@@ -30,6 +30,28 @@ class OrderDetailScreen extends StatelessWidget {
     );
     final side = Column(
       children: [
+        if (o.shouldDeductStock && !o.stockDeducted) ...[
+          Panel(
+            title: 'Stock not updated',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'This order was delivered before stock tracking. Subtract '
+                  'its quantities from product stock?',
+                  style: AppText.sans(13, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                ElevatedButton.icon(
+                  onPressed: () => store.deductStock(o),
+                  icon: const Icon(LucideIcons.packageMinus, size: 17),
+                  label: const Text('Deduct stock now'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
         _StatusPanel(key: ValueKey('${o.id}-${o.status}'), order: o),
         const SizedBox(height: 16),
         _CustomerPanel(order: o),
@@ -273,6 +295,11 @@ class _StatusPanel extends StatefulWidget {
 class _StatusPanelState extends State<_StatusPanel> {
   late OrderStatus _status = widget.order.status;
   final _note = TextEditingController();
+  bool _paymentReceived = false;
+
+  /// Delivering is held until the payment is confirmed.
+  bool _blocked(OrderStatus s) =>
+      OrderStore.needsPayment(widget.order, s) && !_paymentReceived;
 
   @override
   void dispose() {
@@ -308,23 +335,52 @@ class _StatusPanelState extends State<_StatusPanel> {
       );
       if (!ok || !mounted) return;
     }
-    context.read<OrderStore>().updateStatus(o, s, note: _note.text.trim());
-    showToast(context, '${o.id} marked as ${s.label}');
+    final ok = context.read<OrderStore>().updateStatus(
+      o,
+      s,
+      note: _note.text.trim(),
+      paymentReceived: _paymentReceived,
+    );
+    showToast(
+      context,
+      ok
+          ? '${o.id} marked as ${s.label}'
+          : 'Tick "Payment received" before marking it delivered',
+      icon: ok ? null : LucideIcons.info,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final next = _next;
+    final o = widget.order;
+    final askPayment =
+        OrderStore.needsPayment(o, OrderStatus.delivered) &&
+        (next == OrderStatus.delivered || _status == OrderStatus.delivered);
     return Panel(
       title: 'Update status',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (askPayment) ...[
+            CheckboxListTile(
+              value: _paymentReceived,
+              onChanged: (v) => setState(() => _paymentReceived = v ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Payment received'),
+              subtitle: Text(
+                '${o.paymentMethod.isEmpty ? 'Payment' : o.paymentMethod} · '
+                '${qar(o.total)}. Needed before delivery.',
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           if (next != null) ...[
             SizedBox(
               height: 48,
               child: ElevatedButton.icon(
-                onPressed: () => _apply(next),
+                onPressed: _blocked(next) ? null : () => _apply(next),
                 icon: const Icon(LucideIcons.arrowRight, size: 17),
                 label: Text('Mark as ${next.label}'),
               ),
@@ -365,7 +421,7 @@ class _StatusPanelState extends State<_StatusPanel> {
           ),
           const SizedBox(height: 10),
           OutlinedButton(
-            onPressed: () => _apply(_status),
+            onPressed: _blocked(_status) ? null : () => _apply(_status),
             child: const Text('Save status'),
           ),
         ],
@@ -400,6 +456,13 @@ class _CustomerPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           line(LucideIcons.user, o.customer.name),
+          if (o.customer.isBusiness)
+            line(
+              LucideIcons.building2,
+              o.customer.businessName.isEmpty
+                  ? 'Business account'
+                  : '${o.customer.businessName} (business account)',
+            ),
           line(LucideIcons.mail, o.customer.email),
           line(LucideIcons.phone, o.customer.phone),
           line(LucideIcons.mapPin, o.address.lines.join('\n')),

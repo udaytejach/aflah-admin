@@ -3,8 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
-import '../data/seed_catalog.dart';
 import '../models/category.dart';
+import '../models/product.dart' show subcategories;
 import '../services/exports.dart';
 import '../state/catalog_store.dart';
 import '../theme/app_theme.dart';
@@ -35,6 +35,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
             description: result.description,
             imageUrl: result.imageUrl,
             isActive: result.isActive,
+            subcategories: result.subcategories,
           )
         : result;
     store.upsertCategory(c);
@@ -191,6 +192,18 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                 flex: 3.5,
               ),
               TableCol(
+                'Sub-categories',
+                (c) => Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final s in c.subcategories)
+                      StatusChip(s, AppColors.accent, dense: true),
+                  ],
+                ),
+                flex: 1.6,
+              ),
+              TableCol(
                 'Products',
                 (c) => TextButton(
                   onPressed: () => context.go('/products?category=${c.id}'),
@@ -252,7 +265,10 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
                         style: AppText.sans(14, weight: FontWeight.w700),
                       ),
                       Text(
-                        '${store.productCount(c.id)} products · #${c.sortOrder}',
+                        [
+                          '${store.productCount(c.id)} products',
+                          ...c.subcategories,
+                        ].join(' · '),
                         style: AppText.sans(
                           12.5,
                           color: AppColors.textSecondary,
@@ -300,9 +316,17 @@ class _CategoryDialogState extends State<_CategoryDialog> {
   late final _short = TextEditingController(text: widget.existing?.shortName);
   late final _desc = TextEditingController(text: widget.existing?.description);
   late final _image = TextEditingController(
-    text: widget.existing?.imageUrl ?? unsplash('1542838132-92c53300491e'),
+    text: widget.existing?.imageUrl ?? placeholderImage,
   );
   late bool _active = widget.existing?.isActive ?? true;
+
+  /// Chosen from the standard list only, so names are always spelled the
+  /// same. New categories start with all of them ticked.
+  late final Set<String> _subs = {
+    for (final s in widget.existing?.subcategories ?? subcategories)
+      if (subcategories.contains(s)) s,
+  };
+  String? _subError;
 
   @override
   void dispose() {
@@ -315,8 +339,28 @@ class _CategoryDialogState extends State<_CategoryDialog> {
   String? _req(String? v) =>
       (v == null || v.trim().isEmpty) ? 'Required' : null;
 
+  /// Why the ticked sub-categories can't be saved, or null.
+  String? _checkSubs() {
+    if (_subs.isEmpty) return 'Tick at least one sub-category';
+    final e = widget.existing;
+    if (e == null) return null;
+    final store = context.read<CatalogStore>();
+    for (final s in e.subcategories.where((s) => !_subs.contains(s))) {
+      final n = store.products
+          .where((p) => p.categoryId == e.id && p.subcategory == s)
+          .length;
+      if (n > 0) {
+        return '$n ${n == 1 ? 'product uses' : 'products use'} "$s". '
+            'Move ${n == 1 ? 'it' : 'them'} first.';
+      }
+    }
+    return null;
+  }
+
   void _submit() {
-    if (!(_form.currentState?.validate() ?? false)) return;
+    final formOk = _form.currentState?.validate() ?? false;
+    setState(() => _subError = _checkSubs());
+    if (!formOk || _subError != null) return;
     final e = widget.existing;
     final c =
         e?.copy() ??
@@ -334,7 +378,11 @@ class _CategoryDialogState extends State<_CategoryDialog> {
           : _short.text.trim()
       ..description = _desc.text.trim()
       ..imageUrl = _image.text.trim()
-      ..isActive = _active;
+      ..isActive = _active
+      ..subcategories = [
+        for (final s in subcategories)
+          if (_subs.contains(s)) s,
+      ];
     Navigator.pop(context, c);
   }
 
@@ -395,6 +443,34 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Sub-categories',
+                    style: AppText.sans(14, weight: FontWeight.w600),
+                  ),
+                ),
+                for (final s in subcategories)
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(s, style: AppText.sans(14)),
+                    value: _subs.contains(s),
+                    onChanged: (v) => setState(() {
+                      v == true ? _subs.add(s) : _subs.remove(s);
+                      _subError = null;
+                    }),
+                  ),
+                if (_subError != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _subError!,
+                      style: AppText.sans(12.5, color: AppColors.error),
+                    ),
+                  ),
                 const SizedBox(height: 6),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

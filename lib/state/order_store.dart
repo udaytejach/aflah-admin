@@ -1,18 +1,87 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories.dart';
-import '../data/seed_orders.dart';
 import '../models/order.dart';
-import '../models/product.dart';
+import 'auth_store.dart';
 
+/// Live orders placed on the storefront. Listens only while an admin is
+/// signed in, since the database refuses everyone else.
 class OrderStore extends ChangeNotifier {
+  OrderStore(this.repo, this._auth, {DateTime Function()? clock})
+    : _now = clock ?? DateTime.now {
+    _auth.addListener(_syncWithAuth);
+    _syncWithAuth();
+  }
+
   final OrderRepository repo;
-  OrderStore(this.repo);
+  final AuthStore _auth;
+  final DateTime Function() _now;
+  StreamSubscription<List<Order>>? _sub;
 
   List<Order> _orders = [];
+  bool _loading = false;
+  String? _error;
+  String? _writeError;
 
-  void loadSeed(List<Product> catalog) {
-    _orders = seedOrders(catalog);
+  bool get loading => _loading;
+  String? get error => _error;
+
+  /// The last failed save, once; shown as a toast.
+  String? takeWriteError() {
+    final e = _writeError;
+    _writeError = null;
+    return e;
+  }
+
+  String? _notice;
+
+  /// What the last save did to stock, once; shown as a toast.
+  String? takeNotice() {
+    final n = _notice;
+    _notice = null;
+    return n;
+  }
+
+  void _syncWithAuth() {
+    if (_auth.isSignedIn && _sub == null) {
+      _loading = true;
+      _error = null;
+      _sub = repo.watchOrders().listen(
+        (list) {
+          _orders = list;
+          _loading = false;
+          _error = null;
+          notifyListeners();
+        },
+        onError: (Object e) {
+          debugPrint('OrderStore: could not load orders: $e');
+          _loading = false;
+          _error = switch (e) {
+            FirebaseException(code: 'permission-denied') =>
+              'This account may not read orders. Check that its users/{uid} '
+                  "profile has role 'admin' and the latest Firestore rules "
+                  'are deployed.',
+            _ => 'Could not load orders ($e).',
+          };
+          notifyListeners();
+        },
+      );
+    } else if (!_auth.isSignedIn && _sub != null) {
+      _sub!.cancel();
+      _sub = null;
+      _orders = [];
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _auth.removeListener(_syncWithAuth);
+    _sub?.cancel();
+    super.dispose();
   }
 
   /// Newest first.
@@ -29,48 +98,84 @@ class OrderStore extends ChangeNotifier {
 
   int countWhere(OrderStatus s) => _orders.where((o) => o.status == s).length;
 
-  void updateStatus(Order o, OrderStatus status, {String note = ''}) {
-    if (o.status == status) return;
+  /// An order is delivered only once its payment has been received.
+  static bool needsPayment(Order o, OrderStatus status) =>
+      status == OrderStatus.delivered && o.paymentStatus != PaymentStatus.paid;
+
+  /// Moves [o] to [status]. Delivering needs the payment already marked paid,
+  /// or [paymentReceived] to confirm it now; returns false when refused.
+  bool updateStatus(
+    Order o,
+    OrderStatus status, {
+    String note = '',
+    bool paymentReceived = false,
+  }) {
+    if (o.status == status) return true;
+    if (needsPayment(o, status)) {
+      if (!paymentReceived) return false;
+      o.paymentStatus = PaymentStatus.paid;
+    }
     o.status = status;
     o.history.add(StatusEvent(status, _clock(o), note));
-    if (status == OrderStatus.delivered &&
-        o.paymentStatus == PaymentStatus.pending) {
-      o.paymentStatus = PaymentStatus.paid; // cash / card collected
-    }
     if (status == OrderStatus.cancelled &&
         o.paymentStatus == PaymentStatus.paid) {
       o.paymentStatus = PaymentStatus.refunded;
     }
-    repo.saveOrder(o);
-    notifyListeners();
+    _save(o);
+    return true;
   }
 
-  void bulkUpdateStatus(Iterable<String> ids, OrderStatus status) {
+  /// Returns how many orders changed; unpaid orders are not delivered.
+  int bulkUpdateStatus(Iterable<String> ids, OrderStatus status) {
     final set = ids.toSet();
+    var n = 0;
     for (final o in _orders.where((o) => set.contains(o.id))) {
-      updateStatus(o, status, note: 'Bulk update');
+      if (o.status != status && updateStatus(o, status, note: 'Bulk update')) {
+        n++;
+      }
     }
+    return n;
   }
 
   void setPaymentStatus(Order o, PaymentStatus s) {
     o.paymentStatus = s;
-    repo.saveOrder(o);
-    notifyListeners();
+    _save(o);
   }
 
   void setNote(Order o, String note) {
     o.internalNote = note;
-    repo.saveOrder(o);
-    notifyListeners();
+    _save(o);
   }
 
-  /// Events must never be earlier than the last one, even though seed data
-  /// lives on the prototype's reference date.
+  /// For an order delivered before stock tracking: subtracts its quantities
+  /// now. Saving reconciles stock with the status, so a plain save does it.
+  void deductStock(Order o) {
+    if (o.shouldDeductStock && !o.stockDeducted) _save(o);
+  }
+
+  /// Shows the change straight away; a failed save is reported as a toast.
+  void _save(Order o) {
+    notifyListeners();
+    repo
+        .saveOrder(o)
+        .then((summary) {
+          if (summary == null) return;
+          _notice = summary;
+          notifyListeners();
+        })
+        .catchError((Object e) {
+          debugPrint('OrderStore: could not save order ${o.id}: $e');
+          _writeError = 'Could not save order ${o.id}: $e';
+          notifyListeners();
+        });
+  }
+
+  /// Events are never earlier than the last one.
   DateTime _clock(Order o) {
-    final now = DateTime.now();
+    final now = _now();
     final last = o.history.last.at;
     return now.isAfter(last) ? now : last.add(const Duration(minutes: 5));
   }
 
-  DateTime get today => referenceNow;
+  DateTime get today => _now();
 }

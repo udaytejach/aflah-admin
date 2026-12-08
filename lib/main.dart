@@ -1,9 +1,13 @@
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import 'firebase_options.dart';
 import 'data/repositories.dart';
+import 'data/user_repository.dart';
 import 'screens/categories_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/invoices_screen.dart';
@@ -14,30 +18,83 @@ import 'screens/orders_screen.dart';
 import 'screens/product_form_screen.dart';
 import 'screens/products_screen.dart';
 import 'screens/reports_screen.dart';
+import 'screens/settings_screen.dart';
+import 'screens/users_screen.dart';
 import 'state/auth_store.dart';
 import 'state/catalog_store.dart';
 import 'state/order_store.dart';
+import 'state/settings_store.dart';
+import 'state/user_store.dart';
 import 'theme/app_theme.dart';
+import 'data/feedback_repository.dart';
+import 'screens/reviews_screen.dart';
+import 'screens/stock_alerts_screen.dart';
+import 'state/feedback_store.dart';
 import 'widgets/shell.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
-  runApp(const AflahAdminApp());
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  // Wait for a saved session to load, so a refresh doesn't flash the login.
+  await FirebaseAuth.instance.authStateChanges().first;
+  final backend = FirebaseAuthBackend();
+  await backend.dropNonAdminSession();
+  final auth = AuthStore(backend);
+  // The catalog is public, so it loads before sign-in.
+  final catalog = CatalogStore(FirestoreCatalogRepository());
+  await catalog.start();
+  // Delivery charges are public too.
+  final settings = SettingsStore(FirestoreSettingsRepository());
+  await settings.start();
+  runApp(
+    AflahAdminApp(
+      auth: auth,
+      users: UserStore(FirestoreUserRepository(), auth),
+      catalog: catalog,
+      orders: OrderStore(FirestoreOrderRepository(), auth),
+      settings: settings,
+      feedback: FeedbackStore(FirestoreFeedbackRepository(), auth),
+    ),
+  );
 }
 
 class AflahAdminApp extends StatefulWidget {
-  const AflahAdminApp({super.key});
+  const AflahAdminApp({
+    super.key,
+    required this.auth,
+    required this.users,
+    required this.catalog,
+    required this.orders,
+    required this.settings,
+    required this.feedback,
+  });
+
+  final AuthStore auth;
+  final UserStore users;
+
+  /// Already started (see [CatalogStore.start]).
+  final CatalogStore catalog;
+
+  /// Live while an admin is signed in.
+  final OrderStore orders;
+
+  /// Already started (see [SettingsStore.start]).
+  final SettingsStore settings;
+
+  /// Reviews and stock alerts; live while an admin is signed in.
+  final FeedbackStore feedback;
 
   @override
   State<AflahAdminApp> createState() => _AflahAdminAppState();
 }
 
 class _AflahAdminAppState extends State<AflahAdminApp> {
-  // Swap these for Firestore-backed repositories after client approval.
-  late final _catalog = CatalogStore(MockCatalogRepository())..loadSeed();
-  late final _orders = OrderStore(MockOrderRepository())
-    ..loadSeed(_catalog.products);
-  final _auth = AuthStore();
+  late final _catalog = widget.catalog;
+  late final _orders = widget.orders;
+  late final _settings = widget.settings;
+  late final _auth = widget.auth;
+  late final _users = widget.users;
   late final GoRouter _router = _buildRouter();
 
   GoRouter _buildRouter() {
@@ -105,12 +162,31 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
               pageBuilder: (c, s) => page(s, const CategoriesScreen()),
             ),
             GoRoute(
+              path: '/users',
+              pageBuilder: (c, s) => page(
+                s,
+                UsersScreen(initialRole: s.uri.queryParameters['type']),
+              ),
+            ),
+            GoRoute(
               path: '/invoices',
               pageBuilder: (c, s) => page(s, const InvoicesScreen()),
             ),
             GoRoute(
               path: '/reports',
               pageBuilder: (c, s) => page(s, const ReportsScreen()),
+            ),
+            GoRoute(
+              path: '/reviews',
+              pageBuilder: (c, s) => page(s, const ReviewsScreen()),
+            ),
+            GoRoute(
+              path: '/stock-alerts',
+              pageBuilder: (c, s) => page(s, const StockAlertsScreen()),
+            ),
+            GoRoute(
+              path: '/settings',
+              pageBuilder: (c, s) => page(s, const SettingsScreen()),
             ),
             GoRoute(
               path: '/not-found',
@@ -133,8 +209,11 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
     return MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: _auth),
+        ChangeNotifierProvider.value(value: _users),
         ChangeNotifierProvider.value(value: _catalog),
         ChangeNotifierProvider.value(value: _orders),
+        ChangeNotifierProvider.value(value: _settings),
+        ChangeNotifierProvider.value(value: widget.feedback),
       ],
       child: MaterialApp.router(
         title: 'AFLAH Admin',

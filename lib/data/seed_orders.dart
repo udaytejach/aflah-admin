@@ -283,10 +283,19 @@ Order _order({
 /// ~4 months of deterministic orders, newest first.
 List<Order> seedOrders(List<Product> products) {
   final r = Random(2026);
-  final byId = {for (final p in products) p.id: p};
+  final pool = [
+    for (final p in products)
+      if (p.variants.isNotEmpty) p,
+  ];
+  if (pool.isEmpty) return [];
+  final byId = {for (final p in pool) p.id: p};
+  // Picks [id] if the catalog has it, otherwise a stand-in, so the two
+  // featured orders survive catalog edits.
+  Product pick(String id, int fallback) =>
+      byId[id] ?? pool[fallback % pool.length];
   // Popular products are picked more often.
   final weighted = <Product>[
-    for (final p in products) ...List.filled(p.isBestseller ? 4 : 1, p),
+    for (final p in pool) ...List.filled(p.isBestseller ? 4 : 1, p),
   ];
 
   final start = DateTime(2026, 8, 10);
@@ -381,9 +390,13 @@ List<Order> seedOrders(List<Product> products) {
       customer: _customers[0],
       address: _addresses[0],
       lines: [
-        _line(byId['a2-ghee']!, 1, 1),
-        _line(byId['forest-honey']!, 0, 1),
-        _line(byId['filter-coffee']!, 1, 1),
+        _line(pick('pure-and-sure-desi-ghee', 0), 0, 1),
+        _line(pick('pure-and-sure-organic-moringa-powder', 1), 0, 1),
+        _line(
+          pick('pure-and-sure-organic-filter-coffee-powder-smooth', 2),
+          0,
+          1,
+        ),
       ],
       express: false,
       payment: _payments[0],
@@ -399,9 +412,9 @@ List<Order> seedOrders(List<Product> products) {
       customer: _customers[0],
       address: _addresses[0],
       lines: [
-        _line(byId['groundnut-oil']!, 2, 1),
-        _line(byId['toor-dal']!, 1, 2),
-        _line(byId['lakadong-turmeric']!, 1, 1),
+        _line(pick('pure-and-sure-organic-groundnut-oil', 3), 0, 1),
+        _line(pick('pure-and-sure-organic-toor-dal', 4), 0, 2),
+        _line(pick('pure-and-sure-organic-turmeric-powder', 5), 0, 1),
       ],
       express: false,
       payment: _payments[1],

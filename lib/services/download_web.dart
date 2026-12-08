@@ -22,3 +22,8 @@ void saveFile(Uint8List bytes, String fileName, String mimeType) {
 }
 
 void openUrl(String url) => web.window.open(url, '_blank');
+
+final List<String> openedMailLinks = [];
+
+/// Hands a `mailto:` link to the computer's email app; the page stays.
+void openMail(String mailto) => web.window.location.href = mailto;

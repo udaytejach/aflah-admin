@@ -15,8 +15,8 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _email = TextEditingController(text: AuthStore.demoEmail);
-  final _password = TextEditingController(text: AuthStore.demoPassword);
+  final _email = TextEditingController(text: AuthStore.placeholderEmail);
+  final _password = TextEditingController(text: AuthStore.placeholderPassword);
   bool _obscure = true;
   String? _error;
 
@@ -27,14 +27,19 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _submit() {
-    final err = context.read<AuthStore>().signIn(_email.text, _password.text);
+  Future<void> _submit() async {
+    final auth = context.read<AuthStore>();
+    if (auth.busy) return;
+    setState(() => _error = null);
+    final err = await auth.signIn(_email.text, _password.text);
+    if (!mounted) return;
     setState(() => _error = err);
     if (err == null) context.go('/');
   }
 
   @override
   Widget build(BuildContext context) {
+    final busy = context.watch<AuthStore>().busy;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Center(
@@ -63,6 +68,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 24),
                   TextField(
                     controller: _email,
+                    enabled: !busy,
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
                       labelText: 'Email',
@@ -72,6 +78,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _password,
+                    enabled: !busy,
                     obscureText: _obscure,
                     onSubmitted: (_) => _submit(),
                     decoration: InputDecoration(
@@ -98,8 +105,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   SizedBox(
                     height: 50,
                     child: ElevatedButton(
-                      onPressed: _submit,
-                      child: const Text('Sign in'),
+                      onPressed: busy ? null : _submit,
+                      child: busy
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Sign in'),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -119,7 +134,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Prototype: the demo login is pre-filled. Just press Sign in.',
+                            'The placeholder admin login is pre-filled. Just press Sign in.',
                             style: AppText.sans(12.5, height: 1.4),
                           ),
                         ),

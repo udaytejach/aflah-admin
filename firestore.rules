@@ -1,0 +1,245 @@
+rules_version = '2';
+
+// Shared by the store website (customers, business owners) and the admin
+// panel. Deploy from this repo: firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      let path = /databases/$(database)/documents/users/$(request.auth.uid);
+      return signedIn() && exists(path)
+        && get(path).data.role == 'admin'
+        && get(path).data.active != false;
+    }
+
+    function validProfile(d) {
+      return d.keys().hasOnly(['role', 'name', 'email', 'phone',
+          'businessName', 'active', 'createdAt', 'createdBy'])
+        && d.name is string && d.email is string;
+    }
+
+    // users/{uid}: role is customer | business | admin.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+
+      // Store sign-up: a person creates their own customer profile.
+      allow create: if signedIn() && request.auth.uid == uid
+        && validProfile(request.resource.data)
+        && request.resource.data.role == 'customer'
+        && request.resource.data.active == true
+        && request.resource.data.email == request.auth.token.email;
+
+      // Admin panel: an admin creates business owners.
+      allow create: if isAdmin() && request.auth.uid != uid
+        && validProfile(request.resource.data)
+        && request.resource.data.role == 'business';
+
+      // Anyone may edit their own name and phone, nothing else.
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['name', 'phone']);
+
+      // Admins may edit any profile but never change a role.
+      allow update: if isAdmin()
+        && validProfile(request.resource.data)
+        && request.resource.data.role == resource.data.role;
+
+      allow delete: if false;
+    }
+
+    // Saved delivery addresses: private to their owner.
+    function validAddress(d) {
+      return d.keys().hasOnly(['label', 'name', 'phone', 'line1', 'line2',
+          'area', 'zone', 'city', 'createdAt'])
+        && d.line1 is string && d.line1.size() > 0 && d.line1.size() < 300
+        && d.label is string && d.label.size() < 60;
+    }
+
+    match /users/{uid}/addresses/{addressId} {
+      allow read, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && validAddress(request.resource.data);
+    }
+
+    // Catalog: the store shows it to everyone; only admins edit it.
+    // Standard sub-categories; nothing else may be stored.
+    function standardSubs() {
+      return ['Organic', 'General Grocery'];
+    }
+
+    match /categories/{id} {
+      allow read: if true;
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.subcategories is list
+        && request.resource.data.subcategories.size() > 0
+        && request.resource.data.subcategories.hasOnly(standardSubs());
+    }
+
+    match /products/{id} {
+      allow read: if true;
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.subcategory in standardSubs();
+    }
+
+    // Cart and wishlist (users/{uid}/private/state): private to their owner.
+    match /users/{uid}/private/{docId} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if signedIn() && request.auth.uid == uid
+        && docId == 'state'
+        && request.resource.data.keys().hasOnly(['cart', 'wishlist', 'updatedAt'])
+        && request.resource.data.cart is list
+        && request.resource.data.cart.size() <= 200
+        && request.resource.data.wishlist is list
+        && request.resource.data.wishlist.size() <= 500;
+    }
+
+    // ---- Reviews -------------------------------------------------------
+    // products/{productId}/reviews/{uid}: one per person per product, never
+    // rewritten by them. New reviews are pending until an admin approves
+    // them; approving updates the product's rating (admin only).
+    function validReview(productId, reviewId, d) {
+      return d.keys().hasOnly(['uid', 'productId', 'productName', 'name',
+          'rating', 'text', 'status', 'createdAt'])
+        && reviewId == request.auth.uid && d.uid == request.auth.uid
+        && d.productId == productId
+        && d.status == 'pending'
+        && d.rating is int && d.rating >= 1 && d.rating <= 5
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+        && d.text is string && d.text.size() > 0 && d.text.size() <= 1000
+        && d.productName is string && d.productName.size() <= 200
+        && d.createdAt == request.time;
+    }
+
+    match /products/{productId}/reviews/{reviewId} {
+      allow read: if resource.data.status == 'approved'
+        || (signedIn() && reviewId == request.auth.uid)
+        || isAdmin();
+      allow create: if signedIn()
+        && exists(/databases/$(database)/documents/products/$(productId))
+        && validReview(productId, reviewId, request.resource.data);
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'moderatedAt'])
+        && request.resource.data.status in ['pending', 'approved', 'rejected'];
+      allow delete: if isAdmin();
+    }
+
+    // The admin panel lists every product's reviews at once.
+    match /{path=**}/reviews/{reviewId} {
+      allow read: if isAdmin();
+    }
+
+    // ---- Back-in-stock requests ----------------------------------------
+    // Anyone may ask (guests too); only admins can see or update them.
+    match /stockAlerts/{id} {
+      allow create: if request.resource.data.keys().hasOnly(['productId',
+          'productName', 'email', 'uid', 'status', 'createdAt'])
+        && request.resource.data.productId is string
+        && request.resource.data.productId.size() > 0
+        && request.resource.data.productId.size() <= 200
+        && request.resource.data.productName is string
+        && request.resource.data.productName.size() <= 200
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 200
+        && request.resource.data.email.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$')
+        && (request.resource.data.uid == null
+            || (signedIn() && request.resource.data.uid == request.auth.uid))
+        && request.resource.data.status == 'waiting'
+        && request.resource.data.createdAt == request.time;
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'notifiedAt'])
+        && request.resource.data.status in ['waiting', 'notified'];
+    }
+
+    // ---- Orders --------------------------------------------------------
+    // Order numbers: POU_000001 for customers, POB_000001 for business
+    // owners. counters/{series}.last is the last number used; an order and
+    // its counter step are written together in one transaction.
+
+    function mySeries() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid))
+        .data.role == 'business' ? 'POB' : 'POU';
+    }
+
+    function pad6(n) {
+      return n < 10 ? '00000' + string(n)
+        : n < 100 ? '0000' + string(n)
+        : n < 1000 ? '000' + string(n)
+        : n < 10000 ? '00' + string(n)
+        : n < 100000 ? '0' + string(n)
+        : string(n);
+    }
+
+    function counterPath(series) {
+      return /databases/$(database)/documents/counters/$(series);
+    }
+
+    // Delivery charges, edited in the admin panel.
+    match /settings/delivery {
+      allow read: if true;
+      allow write: if isAdmin()
+        && request.resource.data.keys().hasOnly(['fee', 'freeAbove', 'updatedAt'])
+        && request.resource.data.fee is number
+        && request.resource.data.fee >= 0
+        && request.resource.data.freeAbove is number
+        && request.resource.data.freeAbove >= 0;
+    }
+
+    match /counters/{series} {
+      allow read: if signedIn() && (series == mySeries() || isAdmin());
+      // Steps by exactly one, and only alongside the order it numbers.
+      allow create, update: if signedIn() && series == mySeries()
+        && request.resource.data.keys().hasOnly(['last'])
+        && request.resource.data.last
+             == (resource == null ? 0 : resource.data.last) + 1
+        && existsAfter(/databases/$(database)/documents/orders/$(series + '_' + pad6(request.resource.data.last)));
+      allow delete: if false;
+    }
+
+    match /orders/{orderId} {
+      allow read: if signedIn()
+        && (resource.data.uid == request.auth.uid || isAdmin());
+
+      allow create: if signedIn() && validNewOrder(orderId, request.resource.data);
+
+      // Fulfilment updates come from the admin panel only.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'paymentStatus', 'history', 'internalNote',
+                      'stockDeducted', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    function validNewOrder(orderId, o) {
+      let series = mySeries();
+      let delivery = get(/databases/$(database)/documents/settings/delivery).data;
+      return o.uid == request.auth.uid
+        && o.series == series
+        && o.seq is int
+        && orderId == series + '_' + pad6(o.seq)
+        && getAfter(counterPath(series)).data.last == o.seq
+        && o.status == 'placed'
+        && o.paymentStatus == 'pending'
+        && o.createdAt == request.time
+        && o.lines is list && o.lines.size() > 0
+        && o.subtotal is number && o.subtotal > 0
+        // Delivery charge must follow the current settings; no taxes.
+        && o.deliveryFee == delivery.fee
+        && o.freeDeliveryAbove == delivery.freeAbove
+        && o.shipping == (o.subtotal >= delivery.freeAbove ? 0 : delivery.fee)
+        && o.total == o.subtotal + o.shipping;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

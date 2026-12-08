@@ -25,6 +25,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
   late String _category = widget.initialCategory ?? 'all';
   late String _stock = widget.initialStock ?? 'all';
   String _visibility = 'all';
+  String _sub = 'all';
   int _page = 0;
   final _selected = <String>{};
 
@@ -51,6 +52,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     final q = _query.trim().toLowerCase();
     return s.products.where((p) {
       if (_category != 'all' && p.categoryId != _category) return false;
+      if (_sub != 'all' && p.subcategory != _sub) return false;
       switch (_stock) {
         case 'in' when p.isOutOfStock || p.isLowStock:
         case 'low' when !p.isLowStock:
@@ -62,6 +64,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       if (_visibility == 'hidden' && p.isActive) return false;
       if (q.isEmpty) return true;
       return p.name.toLowerCase().contains(q) ||
+          p.brand.toLowerCase().contains(q) ||
           p.id.contains(q) ||
           p.variants.any((v) => v.sku.toLowerCase().contains(q));
     }).toList();
@@ -153,6 +156,15 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 for (final c in store.categories) c.id: c.shortName,
               },
               onChanged: (v) => _set(() => _category = v),
+            ),
+            FilterDropdown<String>(
+              value: _sub,
+              icon: LucideIcons.tags,
+              items: {
+                'all': 'All sub-categories',
+                for (final s in store.allSubcategories) s: s,
+              },
+              onChanged: (v) => _set(() => _sub = v),
             ),
             FilterDropdown<String>(
               value: _stock,
@@ -272,7 +284,13 @@ class _ProductsScreenState extends State<ProductsScreen> {
                             style: AppText.sans(13.5, weight: FontWeight.w700),
                           ),
                           Text(
-                            [p.id, if (p.badge != null) p.badge!].join(' · '),
+                            [
+                              if (p.brand.isNotEmpty) p.brand,
+                              p.variants.isEmpty || p.variants.first.sku.isEmpty
+                                  ? p.id
+                                  : p.variants.first.sku,
+                              if (p.badge != null) p.badge!,
+                            ].join(' · '),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppText.sans(
@@ -289,11 +307,26 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ),
               TableCol(
                 'Category',
-                (p) => Text(
-                  store.categoryName(p.categoryId),
-                  style: AppText.sans(13),
+                (p) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      store.categoryName(p.categoryId),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.sans(13),
+                    ),
+                    if (p.subcategory.isNotEmpty)
+                      Text(
+                        p.subcategory,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.sans(12, color: AppColors.textSecondary),
+                      ),
+                  ],
                 ),
-                flex: 1.2,
+                flex: 1.4,
               ),
               TableCol(
                 'Price',

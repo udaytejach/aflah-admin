@@ -25,8 +25,12 @@ const _nav = [
   _NavItem('Orders', LucideIcons.shoppingBag, '/orders'),
   _NavItem('Products', LucideIcons.package, '/products'),
   _NavItem('Categories', LucideIcons.layoutGrid, '/categories'),
+  _NavItem('Reviews', LucideIcons.messageSquare, '/reviews'),
+  _NavItem('Stock alerts', LucideIcons.bellRing, '/stock-alerts'),
+  _NavItem('Users', LucideIcons.users, '/users'),
   _NavItem('Invoices', LucideIcons.receipt, '/invoices'),
   _NavItem('Reports', LucideIcons.chartColumn, '/reports'),
+  _NavItem('Settings', LucideIcons.settings, '/settings'),
 ];
 
 class AdminShell extends StatelessWidget {
@@ -50,7 +54,7 @@ class AdminShell extends StatelessWidget {
               children: [
                 _TopBar(compact: !desktop),
                 const Divider(height: 1),
-                Expanded(child: child),
+                Expanded(child: _SaveErrorToasts(child: child)),
               ],
             ),
           ),
@@ -58,6 +62,48 @@ class AdminShell extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shows a message when a catalog or order save is refused or fails.
+class _SaveErrorToasts extends StatefulWidget {
+  const _SaveErrorToasts({required this.child});
+  final Widget child;
+
+  @override
+  State<_SaveErrorToasts> createState() => _SaveErrorToastsState();
+}
+
+class _SaveErrorToastsState extends State<_SaveErrorToasts> {
+  late final CatalogStore _catalog = context.read<CatalogStore>();
+  late final OrderStore _orders = context.read<OrderStore>();
+
+  @override
+  void initState() {
+    super.initState();
+    _catalog.addListener(_check);
+    _orders.addListener(_check);
+  }
+
+  void _check() {
+    if (!mounted) return;
+    final e = _catalog.takeWriteError() ?? _orders.takeWriteError();
+    if (e != null) {
+      showToast(context, e, icon: LucideIcons.circleAlert);
+      return;
+    }
+    final n = _orders.takeNotice();
+    if (n != null) showToast(context, n, icon: LucideIcons.packageCheck);
+  }
+
+  @override
+  void dispose() {
+    _catalog.removeListener(_check);
+    _orders.removeListener(_check);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _Sidebar extends StatelessWidget {
@@ -178,20 +224,20 @@ class _Sidebar extends StatelessWidget {
                     Row(
                       children: [
                         const Icon(
-                          LucideIcons.flaskConical,
+                          LucideIcons.cloud,
                           size: 15,
                           color: AppColors.accent,
                         ),
                         const SizedBox(width: 6),
                         Text(
-                          'Prototype',
+                          'Live store',
                           style: AppText.sans(12.5, weight: FontWeight.w700),
                         ),
                       ],
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Dummy data. Changes reset when the page reloads.',
+                      'Products, categories, users, orders and delivery charges are live from the store database.',
                       style: AppText.sans(
                         12,
                         color: AppColors.textSecondary,
@@ -287,11 +333,6 @@ class _TopBar extends StatelessWidget {
               ),
             ),
           const Spacer(),
-          if (!Breakpoints.isMobile(context))
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: StatusChip('Demo data', AppColors.accent),
-            ),
           PopupMenuButton<String>(
             tooltip: 'Account',
             position: PopupMenuPosition.under,

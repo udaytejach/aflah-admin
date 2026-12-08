@@ -60,6 +60,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   final _short = TextEditingController();
   final _desc = TextEditingController();
   final _region = TextEditingController();
+  final _brand = TextEditingController();
+  String _subcategory = subcategories.first;
   final _imageInput = TextEditingController();
   final _variants = <_VariantRow>[];
   List<String> _images = [];
@@ -88,6 +90,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _short.text = source.shortDescription;
     _desc.text = source.description;
     _region.text = source.region;
+    _brand.text = source.brand;
+    if (source.subcategory.isNotEmpty) _subcategory = source.subcategory;
     _images = [...source.imageUrls];
     _tags = {...source.tags};
     _categoryId = source.categoryId;
@@ -99,7 +103,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _short, _desc, _region, _imageInput]) {
+    for (final c in [_name, _short, _desc, _region, _brand, _imageInput]) {
       c.dispose();
     }
     for (final v in _variants) {
@@ -133,6 +137,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     final product = Product(
       id: id,
       name: _name.text.trim(),
+      brand: _brand.text.trim(),
+      subcategory: _subcategory,
+      sortOrder: _draft?.sortOrder ?? 0,
       categoryId: _categoryId,
       shortDescription: _short.text.trim(),
       description: _desc.text.trim(),
@@ -201,7 +208,46 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 DropdownMenuItem(value: c.id, child: Text(c.name)),
             ],
             validator: (v) => v == null ? 'Choose a category' : null,
-            onChanged: (v) => setState(() => _categoryId = v ?? _categoryId),
+            onChanged: (v) => setState(() {
+              _categoryId = v ?? _categoryId;
+              final options = store.subcategoriesOf(_categoryId);
+              if (!options.contains(_subcategory)) {
+                _subcategory = options.first;
+              }
+            }),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: TextFormField(
+                  controller: _brand,
+                  decoration: const InputDecoration(
+                    labelText: 'Brand',
+                    hintText: 'e.g. Pure & Sure',
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  key: ValueKey(_categoryId),
+                  isExpanded: true,
+                  initialValue: _subcategory,
+                  decoration: const InputDecoration(labelText: 'Sub-category'),
+                  items: [
+                    for (final s in {
+                      ...store.subcategoriesOf(_categoryId),
+                      _subcategory,
+                    })
+                      DropdownMenuItem(value: s, child: Text(s)),
+                  ],
+                  onChanged: (v) =>
+                      setState(() => _subcategory = v ?? _subcategory),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -217,10 +263,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             minLines: 4,
             maxLines: 8,
             decoration: const InputDecoration(
-              labelText: 'Full description',
+              labelText: 'Full description (optional)',
               alignLabelWithHint: true,
             ),
-            validator: _required,
           ),
           const SizedBox(height: 12),
           TextFormField(
@@ -571,7 +616,9 @@ class _VariantEditor extends StatelessWidget {
       ),
       TextFormField(
         controller: row.sku,
-        decoration: const InputDecoration(labelText: 'SKU (optional)'),
+        decoration: const InputDecoration(
+          labelText: 'Barcode / SKU (optional)',
+        ),
       ),
     ];
     final remove = IconButton(
