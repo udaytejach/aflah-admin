@@ -103,6 +103,10 @@ abstract class OrderRepository {
   /// Saves the order's discounts and its new total.
   Future<void> saveDiscounts(Order order);
 
+  /// Saves the payment type (pay now or credit), settlements and payment
+  /// status.
+  Future<void> savePayment(Order order);
+
   /// The customer's saved delivery addresses; empty if none or unreadable.
   Future<List<DeliveryAddress>> addresses(String uid);
 }
@@ -237,6 +241,7 @@ class FirestoreOrderRepository implements OrderRepository {
           'total': subtotal + shipping,
           'deliveryMethod': shipping == 0 ? 'Free Delivery' : 'Delivery',
           'paymentMethod': o.paymentMethod,
+          if (o.credit != null) 'credit': o.credit!.toMap(),
           'paymentStatus': 'pending',
           'status': OrderStatus.placed.name,
           'history': [
@@ -273,6 +278,11 @@ class FirestoreOrderRepository implements OrderRepository {
       });
 
   @override
+  Future<void> savePayment(Order order) => _db.doc('orders/${order.id}').update(
+    {...order.paymentMap(), 'updatedAt': FieldValue.serverTimestamp()},
+  );
+
+  @override
   Future<List<DeliveryAddress>> addresses(String uid) async {
     try {
       final s = await _db.collection('users/$uid/addresses').get();
@@ -286,7 +296,12 @@ class FirestoreOrderRepository implements OrderRepository {
 
 /// Orders in memory, for tests.
 class MemoryOrderRepository implements OrderRepository {
-  MemoryOrderRepository(this.orders, {this.savedAddresses = const {}});
+  MemoryOrderRepository(
+    this.orders, {
+    this.savedAddresses = const {},
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
+  final DateTime Function() _clock;
   final List<Order> orders;
   final Map<String, List<DeliveryAddress>> savedAddresses;
   final saved = <String>[];
@@ -317,8 +332,9 @@ class MemoryOrderRepository implements OrderRepository {
         'shipping': shipping,
         'deliveryMethod': shipping == 0 ? 'Free Delivery' : 'Delivery',
         'paymentMethod': o.paymentMethod,
+        if (o.credit != null) 'credit': o.credit!.toMap(),
         'createdBy': 'admin',
-        'createdAt': Timestamp.now(),
+        'createdAt': Timestamp.fromDate(_clock()),
       }),
     );
     _changes.add(List.of(orders));
@@ -327,6 +343,11 @@ class MemoryOrderRepository implements OrderRepository {
 
   @override
   Future<void> saveDiscounts(Order order) async => discountsSaved.add(order.id);
+
+  final paymentsSaved = <String>[];
+
+  @override
+  Future<void> savePayment(Order order) async => paymentsSaved.add(order.id);
 
   @override
   Future<List<DeliveryAddress>> addresses(String uid) async =>

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/foundation.dart';
@@ -20,6 +21,7 @@ class OrderStore extends ChangeNotifier {
   final OrderRepository repo;
   final AuthStore _auth;
   final DateTime Function() _now;
+  final _random = Random();
   StreamSubscription<List<Order>>? _sub;
 
   List<Order> _orders = [];
@@ -99,9 +101,12 @@ class OrderStore extends ChangeNotifier {
 
   int countWhere(OrderStatus s) => _orders.where((o) => o.status == s).length;
 
-  /// An order is delivered only once its payment has been received.
+  /// A pay-now order is delivered only once its payment has been received;
+  /// a credit order is paid later, by its credit date.
   static bool needsPayment(Order o, OrderStatus status) =>
-      status == OrderStatus.delivered && o.paymentStatus != PaymentStatus.paid;
+      status == OrderStatus.delivered &&
+      !o.isCredit &&
+      o.paymentStatus != PaymentStatus.paid;
 
   /// Moves [o] to [status]. Delivering needs the payment already marked paid,
   /// or [paymentReceived] to confirm it now; returns false when refused.
@@ -178,6 +183,95 @@ class OrderStore extends ChangeNotifier {
     return true;
   }
 
+  /// Why the payment type can't change now, or null if it can.
+  static String? creditLocked(Order o, {required bool toCredit}) {
+    if (o.status == OrderStatus.cancelled) return 'The order is cancelled';
+    if (o.paymentStatus != PaymentStatus.pending) {
+      return 'The order is already ${o.paymentStatus.label.toLowerCase()}';
+    }
+    if (!toCredit && o.settlements.isNotEmpty) {
+      return 'Payments are recorded against it';
+    }
+    if (!toCredit && o.status == OrderStatus.delivered) {
+      return 'It was delivered on credit';
+    }
+    return null;
+  }
+
+  /// Makes [o] a credit order on [terms], or pay now ([payNowMethod]) when
+  /// [terms] is null. Returns an error message, or null when done.
+  String? setPaymentTerms(
+    Order o,
+    CreditTerms? terms, {
+    String payNowMethod = 'Cash on Delivery',
+  }) {
+    final locked = creditLocked(o, toCredit: terms != null);
+    if (locked != null) return locked;
+    o.credit = terms;
+    o.paymentMethod = terms == null ? payNowMethod : creditMethod;
+    _savePayment(o);
+    return null;
+  }
+
+  /// Records money received against a credit order. Partial amounts are
+  /// fine; once nothing is left the order is paid. Returns an error message,
+  /// or null when recorded.
+  String? recordSettlement(
+    Order o, {
+    required double amount,
+    required SettlementMode mode,
+    required DateTime at,
+    String reference = '',
+  }) {
+    if (!o.isCredit) return 'Only credit orders take settlements';
+    if (o.status == OrderStatus.cancelled) return 'The order is cancelled';
+    final a = roundQar(amount);
+    if (a <= 0) return 'Enter an amount above 0';
+    if (a > o.balance) return 'More than the ${qarText(o.balance)} left to pay';
+    o.settlements = [
+      ...o.settlements,
+      Settlement(
+        // Unique even if two are recorded in the same instant.
+        id: '${_now().microsecondsSinceEpoch}-${_random.nextInt(1 << 32)}',
+        amount: a,
+        mode: mode,
+        at: at,
+        reference: reference.trim(),
+        recordedBy: _auth.email,
+      ),
+    ];
+    o.paymentStatus = o.balance == 0
+        ? PaymentStatus.paid
+        : PaymentStatus.pending;
+    _savePayment(o);
+    return null;
+  }
+
+  /// Takes back a settlement recorded by mistake.
+  bool removeSettlement(Order o, String id) {
+    if (o.status == OrderStatus.cancelled) return false;
+    final before = o.settlements.length;
+    o.settlements = [
+      for (final x in o.settlements)
+        if (x.id != id) x,
+    ];
+    if (o.settlements.length == before) return false;
+    o.paymentStatus = o.balance == 0
+        ? PaymentStatus.paid
+        : PaymentStatus.pending;
+    _savePayment(o);
+    return true;
+  }
+
+  void _savePayment(Order o) {
+    notifyListeners();
+    repo.savePayment(o).catchError((Object e) {
+      debugPrint('OrderStore: could not save payment on ${o.id}: $e');
+      _writeError = 'Could not save the payment on ${o.id}: $e';
+      notifyListeners();
+    });
+  }
+
   /// For an order packed before stock tracking: subtracts its quantities
   /// now. Saving reconciles stock with the status, so a plain save does it.
   void deductStock(Order o) {
@@ -210,3 +304,6 @@ class OrderStore extends ChangeNotifier {
 
   DateTime get today => _now();
 }
+
+/// e.g. "QAR 12.50", without the theme import.
+String qarText(double v) => 'QAR ${v.toStringAsFixed(2)}';

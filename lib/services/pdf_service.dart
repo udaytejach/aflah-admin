@@ -441,6 +441,17 @@ class PdfService {
                       '-${qar(o.discountTotal)}',
                       bold: true,
                     ),
+                  if (o.isCredit) ...[
+                    pw.SizedBox(height: 4),
+                    _kv(
+                      'Payment terms',
+                      'Credit ${o.credit!.describe(formatShortDate)}',
+                    ),
+                    if (o.creditDue case final due?)
+                      _kv('Credit date', formatShortDate(due)),
+                    if (o.paid > 0) _kv('Received', '-${qar(o.paid)}'),
+                    _kv('Balance due', qar(o.balance), bold: true),
+                  ],
                   pw.SizedBox(height: 4),
                   pw.Align(
                     alignment: pw.Alignment.centerRight,
@@ -449,6 +460,10 @@ class PdfService {
                           ? 'This order was cancelled. No amount is due.'
                           : o.paymentStatus == PaymentStatus.paid
                           ? 'Paid in full - thank you.'
+                          : o.isCredit
+                          ? (o.creditDue == null
+                                ? 'Payable ${o.credit!.days} days after delivery.'
+                                : 'Payable by ${formatShortDate(o.creditDue!)}.')
                           : 'Amount due on delivery.',
                       style: _t(8.5, color: _grey),
                     ),

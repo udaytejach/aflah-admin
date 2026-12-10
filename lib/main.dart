@@ -14,6 +14,9 @@ import 'screens/invoices_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/new_order_screen.dart';
 import 'screens/not_found_screen.dart';
+import 'screens/outstanding_screen.dart';
+import 'screens/quick_alerts_screen.dart';
+import 'screens/statement_screen.dart';
 import 'screens/order_detail_screen.dart';
 import 'screens/orders_screen.dart';
 import 'screens/product_form_screen.dart';
@@ -29,7 +32,6 @@ import 'state/user_store.dart';
 import 'theme/app_theme.dart';
 import 'data/feedback_repository.dart';
 import 'screens/reviews_screen.dart';
-import 'screens/stock_alerts_screen.dart';
 import 'state/feedback_store.dart';
 import 'state/purchase_store.dart';
 import 'data/purchase_repository.dart';
@@ -195,9 +197,27 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
               path: '/reviews',
               pageBuilder: (c, s) => page(s, const ReviewsScreen()),
             ),
+            GoRoute(path: '/stock-alerts', redirect: (c, s) => '/alerts'),
             GoRoute(
-              path: '/stock-alerts',
-              pageBuilder: (c, s) => page(s, const StockAlertsScreen()),
+              path: '/alerts',
+              pageBuilder: (c, s) => page(
+                s,
+                QuickAlertsScreen(
+                  tab: s.uri.queryParameters['tab'],
+                  due: s.uri.queryParameters['due'],
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/outstanding',
+              pageBuilder: (c, s) => page(s, const OutstandingScreen()),
+            ),
+            GoRoute(
+              path: '/statements',
+              pageBuilder: (c, s) => page(
+                s,
+                StatementScreen(accountKey: s.uri.queryParameters['account']),
+              ),
             ),
             GoRoute(
               path: '/purchases',

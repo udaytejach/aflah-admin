@@ -17,6 +17,7 @@ import '../state/settings_store.dart';
 import '../state/user_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/credit_widgets.dart';
 
 /// One product size in the order being built.
 class _Item {
@@ -54,6 +55,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   int _addressChoice = -1; // index in _saved, or -1 for a new address
   final _items = <_Item>[];
   String _payment = paymentMethods.first;
+  CreditTerms? _credit;
   bool _busy = false;
   String? _error;
 
@@ -182,6 +184,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           address: _address!,
           lines: [for (final i in _items) i.toLine()],
           paymentMethod: _payment,
+          credit: _payment == creditMethod ? _credit : null,
         ),
       );
       await _waitFor(orders, id);
@@ -670,19 +673,13 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   Widget _paymentPanel() => Panel(
     title: '4. Payment',
-    child: RadioGroup<String>(
-      groupValue: _payment,
-      onChanged: (v) => setState(() => _payment = v ?? _payment),
-      child: Column(
-        children: [
-          for (final m in paymentMethods)
-            RadioListTile<String>(
-              value: m,
-              contentPadding: EdgeInsets.zero,
-              title: Text(m),
-            ),
-        ],
-      ),
+    child: PaymentTermsPicker(
+      method: _payment,
+      credit: _credit,
+      onChanged: (m, c) => setState(() {
+        _payment = m;
+        _credit = c;
+      }),
     ),
   );
 

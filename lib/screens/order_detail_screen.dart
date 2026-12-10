@@ -8,6 +8,7 @@ import '../services/exports.dart';
 import '../state/order_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/credit_widgets.dart';
 import '../widgets/discounts.dart';
 import '../widgets/invoice_view.dart';
 import 'not_found_screen.dart';
@@ -562,52 +563,158 @@ class _PaymentPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final o = order;
     final store = context.read<OrderStore>();
+    final now = context.watch<OrderStore>().today;
+    final canChange =
+        o.status != OrderStatus.cancelled &&
+        o.paymentStatus == PaymentStatus.pending &&
+        o.settlements.isEmpty &&
+        (o.status != OrderStatus.delivered || o.isCredit);
+    Widget row(String l, String v, {bool bold = false, Color? color}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l,
+                  style: AppText.sans(13, color: AppColors.textSecondary),
+                ),
+              ),
+              Text(
+                v,
+                style: AppText.sans(
+                  bold ? 14.5 : 13.5,
+                  weight: bold ? FontWeight.w800 : FontWeight.w600,
+                  color: color ?? AppColors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        );
     return Panel(
       title: 'Payment',
-      trailing: StatusChip(o.paymentStatus.label, o.paymentStatus.color),
+      trailing: StatusChip(o.paymentLabel, o.paymentStatus.color),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            o.paymentMethod,
-            style: AppText.sans(14, weight: FontWeight.w600),
-          ),
-          Text(
-            'Amount ${qar(o.total)}',
-            style: AppText.sans(13, color: AppColors.textSecondary),
-          ),
-          const SizedBox(height: 12),
-          if (o.paymentStatus == PaymentStatus.pending &&
-              o.status != OrderStatus.cancelled)
-            OutlinedButton.icon(
-              onPressed: () {
-                store.setPaymentStatus(o, PaymentStatus.paid);
-                showToast(context, 'Payment recorded for ${o.id}');
-              },
-              icon: const Icon(LucideIcons.badgeCheck, size: 17),
-              label: const Text('Mark as paid'),
-            ),
-          if (o.paymentStatus == PaymentStatus.paid)
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.error,
-                side: const BorderSide(color: AppColors.error),
+          Row(
+            children: [
+              Icon(
+                o.isCredit ? LucideIcons.calendarClock : LucideIcons.wallet,
+                size: 17,
+                color: AppColors.textSecondary,
               ),
-              onPressed: () async {
-                final ok = await confirmDialog(
-                  context,
-                  title: 'Refund ${qar(o.total)}?',
-                  message: 'Marks this payment as refunded. No real money moves in the prototype.',
-                  confirmLabel: 'Refund',
-                );
-                if (ok && context.mounted) {
-                  store.setPaymentStatus(o, PaymentStatus.refunded);
-                  showToast(context, 'Refund recorded for ${o.id}');
-                }
-              },
-              icon: const Icon(LucideIcons.undo2, size: 17),
-              label: const Text('Refund'),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  o.isCredit ? creditLabel(o.credit!) : o.paymentMethod,
+                  style: AppText.sans(14, weight: FontWeight.w600),
+                ),
+              ),
+              if (canChange)
+                TextButton(
+                  onPressed: () => showPaymentTermsDialog(context, o),
+                  child: const Text('Change'),
+                ),
+            ],
+          ),
+          if (o.isCredit) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: CreditDueChip(order: o, now: now),
             ),
+            if (o.creditDue case final due?)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Credit date ${formatDate(due)}',
+                  style: AppText.sans(12.5, color: AppColors.textSecondary),
+                ),
+              ),
+            const SizedBox(height: 10),
+            row('Order total', qar(o.total)),
+            row('Received', qar(o.paid)),
+            row(
+              o.status == OrderStatus.delivered
+                  ? 'Outstanding'
+                  : 'Due after delivery',
+              qar(o.balance),
+              bold: true,
+              color: o.isOverdue(now) ? overdueRed : null,
+            ),
+            if (o.settlements.isNotEmpty) ...[
+              const Divider(height: 20),
+              Text(
+                'Settlements',
+                style: AppText.sans(13, weight: FontWeight.w700),
+              ),
+              SettlementList(
+                order: o,
+                onRemove: o.status == OrderStatus.cancelled
+                    ? null
+                    : (x) async {
+                        final ok = await confirmDialog(
+                          context,
+                          title: 'Remove ${qar(x.amount)} payment?',
+                          message:
+                              'Use this only for a payment recorded by '
+                              'mistake. The amount becomes due again.',
+                          confirmLabel: 'Remove',
+                        );
+                        if (ok && context.mounted) {
+                          store.removeSettlement(o, x.id);
+                          showToast(context, 'Payment removed');
+                        }
+                      },
+              ),
+            ],
+            if (o.balance > 0 && o.status != OrderStatus.cancelled) ...[
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () => showSettlementDialog(context, o),
+                icon: const Icon(LucideIcons.handCoins, size: 17),
+                label: const Text('Record payment'),
+              ),
+            ],
+          ] else ...[
+            Text(
+              'Amount ${qar(o.total)}',
+              style: AppText.sans(13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 12),
+            if (o.paymentStatus == PaymentStatus.pending &&
+                o.status != OrderStatus.cancelled)
+              OutlinedButton.icon(
+                onPressed: () {
+                  store.setPaymentStatus(o, PaymentStatus.paid);
+                  showToast(context, 'Payment recorded for ${o.id}');
+                },
+                icon: const Icon(LucideIcons.badgeCheck, size: 17),
+                label: const Text('Mark as paid'),
+              ),
+            if (o.paymentStatus == PaymentStatus.paid)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: const BorderSide(color: AppColors.error),
+                ),
+                onPressed: () async {
+                  final ok = await confirmDialog(
+                    context,
+                    title: 'Refund ${qar(o.total)}?',
+                    message: 'Marks this payment as refunded. No real money moves in the prototype.',
+                    confirmLabel: 'Refund',
+                  );
+                  if (ok && context.mounted) {
+                    store.setPaymentStatus(o, PaymentStatus.refunded);
+                    showToast(context, 'Refund recorded for ${o.id}');
+                  }
+                },
+                icon: const Icon(LucideIcons.undo2, size: 17),
+                label: const Text('Refund'),
+              ),
+          ],
         ],
       ),
     );

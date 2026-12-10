@@ -260,7 +260,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                         dense: true,
                       )
                     : StatusChip(
-                        o.paymentStatus.label,
+                        o.paymentLabel,
                         o.paymentStatus.color,
                         dense: true,
                       ),
@@ -319,7 +319,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                               dense: true,
                             )
                           : StatusChip(
-                              o.paymentStatus.label,
+                              o.paymentLabel,
                               o.paymentStatus.color,
                               dense: true,
                             ),

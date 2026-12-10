@@ -158,7 +158,7 @@ class Exports {
           o.shipping,
           o.total,
           o.paymentMethod,
-          o.paymentStatus.label,
+          o.paymentLabel,
           o.status.label,
         ],
     ],
@@ -231,7 +231,7 @@ class Exports {
           o.status == OrderStatus.cancelled &&
                   o.paymentStatus == PaymentStatus.pending
               ? '-'
-              : o.paymentStatus.label,
+              : o.paymentLabel,
           o.status == OrderStatus.cancelled ? 'Void' : 'Issued',
         ],
     ],

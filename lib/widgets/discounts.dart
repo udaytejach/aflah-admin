@@ -220,7 +220,15 @@ class _DiscountDialogState extends State<_DiscountDialog> {
 /// The money summary under an order's items: subtotal, each kind of
 /// discount, delivery and the total, then the total discount.
 class OrderTotals extends StatelessWidget {
-  const OrderTotals({super.key, required this.order, this.onEditOrderDiscount});
+  const OrderTotals({
+    super.key,
+    required this.order,
+    this.onEditOrderDiscount,
+    this.showPayment = false,
+  });
+
+  /// Adds credit terms, amount received and balance due (for invoices).
+  final bool showPayment;
 
   final Order order;
 
@@ -313,6 +321,14 @@ class OrderTotals extends StatelessWidget {
         row(o.deliveryMethod, o.shipping == 0 ? 'FREE' : qar(o.shipping)),
         const Divider(height: 18),
         row('Total', qar(o.total), bold: true),
+        if (showPayment && o.isCredit) ...[
+          const SizedBox(height: 6),
+          row('Payment terms', 'Credit ${o.credit!.describe(formatShortDate)}'),
+          if (o.creditDue case final due?)
+            row('Credit date', formatShortDate(due)),
+          if (o.paid > 0) row('Received', '-${qar(o.paid)}'),
+          row('Balance due', qar(o.balance), bold: true),
+        ],
         if (o.hasDiscount) ...[
           const SizedBox(height: 8),
           Container(

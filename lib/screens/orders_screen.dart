@@ -77,7 +77,7 @@ List<TableCol<Order>> orderColumns({bool compact = false}) => [
             style: AppText.sans(12.5),
           ),
           const SizedBox(height: 3),
-          StatusChip(o.paymentStatus.label, o.paymentStatus.color, dense: true),
+          StatusChip(o.paymentLabel, o.paymentStatus.color, dense: true),
         ],
       ),
       flex: 1.5,
@@ -128,11 +128,7 @@ class OrderMobileCard extends StatelessWidget {
           runSpacing: 6,
           children: [
             StatusChip(o.status.label, o.status.color, dense: true),
-            StatusChip(
-              o.paymentStatus.label,
-              o.paymentStatus.color,
-              dense: true,
-            ),
+            StatusChip(o.paymentLabel, o.paymentStatus.color, dense: true),
           ],
         ),
       ],

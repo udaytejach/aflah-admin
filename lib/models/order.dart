@@ -1,8 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
 
+import 'credit.dart';
 import 'discount.dart';
 
+export 'credit.dart';
 export 'discount.dart';
 
 /// Fulfilment pipeline. Matches the storefront's order tracker, plus
@@ -162,7 +164,7 @@ class Order {
   final List<OrderLine> lines;
   final double shipping;
   final String deliveryMethod;
-  final String paymentMethod;
+  String paymentMethod;
   PaymentStatus paymentStatus;
   OrderStatus status;
   final List<StatusEvent> history;
@@ -176,6 +178,15 @@ class Order {
 
   /// Who created it: empty for the storefront, 'admin' for the admin panel.
   final String createdBy;
+
+  /// The account that placed it (or it was placed for).
+  final String uid;
+
+  /// Set for a credit order; null for pay now.
+  CreditTerms? credit;
+
+  /// Payments received against a credit order.
+  List<Settlement> settlements;
 
   /// Whether this order's quantities have been taken out of product stock.
   /// Set together with the stock change, so it is never applied twice.
@@ -209,7 +220,62 @@ class Order {
     this.orderDiscount,
     this.createdBy = '',
     this.storedSubtotal,
-  }) : lineDiscounts = lineDiscounts ?? {};
+    this.uid = '',
+    this.credit,
+    List<Settlement>? settlements,
+  }) : lineDiscounts = lineDiscounts ?? {},
+       settlements = settlements ?? [];
+
+  bool get isCredit => credit != null;
+
+  /// When it was delivered, from the status history.
+  DateTime? get deliveredAt {
+    for (final e in history.reversed) {
+      if (e.status == OrderStatus.delivered) return e.at;
+    }
+    return null;
+  }
+
+  /// Received so far.
+  double get paid =>
+      roundQar(settlements.fold<double>(0, (s, x) => s + x.amount));
+
+  /// Left to pay; nothing on a cancelled order.
+  double get balance {
+    if (status == OrderStatus.cancelled) return 0;
+    final b = roundQar(total - paid);
+    return b < 0 ? 0 : b;
+  }
+
+  /// What the customer owes now: a delivered credit order's balance.
+  double get outstanding =>
+      isCredit && status == OrderStatus.delivered ? balance : 0;
+
+  /// When a credit order must be paid by.
+  DateTime? get creditDue => credit?.dueFrom(deliveredAt);
+
+  /// Days past the credit date (0 or less when not yet due).
+  int daysOverdue(DateTime now) {
+    final due = creditDue;
+    if (due == null) return 0;
+    final today = DateTime(now.year, now.month, now.day);
+    return today.difference(DateTime(due.year, due.month, due.day)).inDays;
+  }
+
+  bool isOverdue(DateTime now) => outstanding > 0 && daysOverdue(now) > 0;
+
+  /// "Partly paid" once some, but not all, has been received.
+  String get paymentLabel => paymentStatus == PaymentStatus.pending && paid > 0
+      ? 'Partly paid'
+      : paymentStatus.label;
+
+  /// Payment type and settlements, as the admin changes them.
+  Map<String, Object?> paymentMap() => {
+    'paymentMethod': paymentMethod,
+    'credit': credit?.toMap(),
+    'settlements': [for (final s in settlements) s.toMap()],
+    'paymentStatus': paymentStatus.name,
+  };
 
   /// The subtotal stored on the order, exactly as written there; the
   /// database checks totals against it.
@@ -242,9 +308,12 @@ class Order {
 
   bool get hasDiscount => discountTotal > 0;
 
-  /// Discounts can change until the order is paid, delivered or cancelled.
+  /// Discounts can change until the order is paid (even in part),
+  /// delivered or cancelled.
   bool get discountEditable =>
-      status.isOpen && paymentStatus == PaymentStatus.pending;
+      status.isOpen &&
+      paymentStatus == PaymentStatus.pending &&
+      settlements.isEmpty;
 
   /// Delivery is charged as when the order was placed; discounts don't
   /// change it.
@@ -305,6 +374,12 @@ class Order {
           ?int.tryParse('${e.key}'): ?Discount.fromMap(e.value),
       },
       orderDiscount: Discount.fromMap(m['orderDiscount']),
+      uid: '${m['uid'] ?? ''}',
+      credit: CreditTerms.fromMap(m['credit']),
+      settlements: [
+        for (final x in (m['settlements'] as List?) ?? const [])
+          Settlement.fromMap(Map<String, dynamic>.from(x as Map)),
+      ],
     );
   }
 

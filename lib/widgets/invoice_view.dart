@@ -146,7 +146,7 @@ class InvoiceView extends StatelessWidget {
       block('Details', [
         o.deliveryMethod,
         o.paymentMethod,
-        'Payment: ${o.paymentStatus.label}',
+        'Payment: ${o.paymentLabel}',
       ]),
     ];
 
@@ -254,7 +254,10 @@ class InvoiceView extends StatelessWidget {
         const SizedBox(height: 12),
         Align(
           alignment: Alignment.centerRight,
-          child: SizedBox(width: 320, child: OrderTotals(order: o)),
+          child: SizedBox(
+            width: 320,
+            child: OrderTotals(order: o, showPayment: true),
+          ),
         ),
         const SizedBox(height: 18),
         Text(

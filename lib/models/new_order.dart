@@ -54,7 +54,7 @@ class DeliveryAddress {
   ].join(', ');
 }
 
-/// Payment methods the store offers; an admin order uses the same ones.
+/// Payment methods the store offers; an admin order may also be on credit.
 const paymentMethods = ['Cash on Delivery', 'Card on Delivery'];
 
 /// An order the admin places on behalf of a customer or business owner.
@@ -66,7 +66,11 @@ class NewAdminOrder {
     required this.address,
     required this.lines,
     required this.paymentMethod,
+    this.credit,
   });
+
+  /// Set when [paymentMethod] is [creditMethod].
+  final CreditTerms? credit;
 
   final AppUser user;
   final DeliveryAddress address;

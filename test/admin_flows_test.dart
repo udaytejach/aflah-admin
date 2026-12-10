@@ -85,6 +85,7 @@ AflahAdminApp testApp() {
   );
   _orderRepo = MemoryOrderRepository(
     seedOrders(_catalog.products),
+    clock: () => referenceNow,
     savedAddresses: {
       'c1': [
         const DeliveryAddress(
@@ -1112,6 +1113,118 @@ void main() {
       expect(find.text('Add order discount'), findsNothing);
       expect(find.text('Edit discount'), findsNothing);
       expect(find.text('Total discount'), findsOneWidget);
+    });
+  }
+
+  for (final entry in {
+    'mobile': sizes['mobile']!,
+    'desktop': sizes['desktop']!,
+  }.entries) {
+    testWidgets('${entry.key}: credit order, settlements, statement, alerts', (
+      tester,
+    ) async {
+      await pumpApp(tester, entry.value);
+      final product = _catalog.products.firstWhere(
+        (p) =>
+            p.isActive &&
+            p.variants.first.stock >= 1 &&
+            _catalog.products.where((x) => x.name == p.name).length == 1,
+      );
+      final price = product.variants.first.price;
+
+      // A credit order for Mariam, on 30 days
+      await go(tester, '/orders/new');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search customer or business'),
+        'mariam',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mariam Al-Kuwari').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Add a product'),
+        product.name,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(product.name).last);
+      await tester.pumpAndSettle();
+      await tapVisible(tester, find.text('Add to order'));
+      await tapVisible(tester, find.text('Credit'));
+      expect(find.text('30 days'), findsOneWidget);
+      await tapVisible(tester, find.text('Create order'));
+
+      final o = _orderRepo.orders.first;
+      expect(o.isCredit, isTrue);
+      expect(o.credit, const CreditTerms.days(30));
+      expect(o.paymentMethod, 'Credit');
+      expect(find.text('Credit · 30 days'), findsOneWidget);
+      expect(find.text('Due 30 days after delivery'), findsOneWidget);
+
+      // Delivered without taking payment first
+      for (final s in OrderStatus.pipeline.skip(1)) {
+        await tapVisible(tester, find.text('Mark as ${s.label}'));
+      }
+      expect(o.status, OrderStatus.delivered);
+      expect(o.paymentStatus, PaymentStatus.pending);
+      expect(o.outstanding, o.total);
+      expect(o.creditDue, isNotNull);
+
+      // A partial payment by bank transfer
+      await tapVisible(tester, find.text('Record payment'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Amount received (QAR)'),
+        '10',
+      );
+      await tester.tap(find.text('Bank Transfer'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Transfer reference (optional)'),
+        'QNB-778',
+      );
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Record payment').last,
+      );
+      await tester.pumpAndSettle();
+      expect(o.paid, 10);
+      expect(o.paymentLabel, 'Partly paid');
+      expect(o.settlements.single.mode, SettlementMode.bankTransfer);
+      expect(find.text('Settlements'), findsOneWidget);
+      expect(find.textContaining('QNB-778'), findsOneWidget);
+      final left = roundQar(price - 10 + o.shipping);
+      expect(o.outstanding, left);
+
+      // Outstanding by account
+      await go(tester, '/outstanding');
+      expect(find.text('Mariam Al-Kuwari'), findsWidgets);
+      expect(find.text(qar(left)), findsWidgets);
+
+      // Credit alerts tab
+      await go(tester, '/alerts?tab=credit');
+      expect(find.text('Credit alerts'), findsOneWidget);
+      expect(find.textContaining(o.id), findsOneWidget);
+      // Stock alerts are the first tab
+      await go(tester, '/stock-alerts');
+      expect(find.text('Stock alerts'), findsWidgets);
+
+      // Statement of account
+      await go(tester, '/statements?account=c1');
+      expect(find.text('Statement of account'), findsWidgets);
+      expect(find.textContaining(o.id), findsWidgets);
+      expect(find.text('Overall outstanding'), findsOneWidget);
+      expect(find.textContaining('Bank Transfer · QNB-778'), findsOneWidget);
+      await exportVia(tester, 'Export', 'Download PDF', '.pdf');
+      await exportVia(tester, 'Export', 'Download Excel (.xlsx)', '.xlsx');
+
+      // Settle the rest in cash
+      await go(tester, '/orders/${o.id}');
+      await tapVisible(tester, find.text('Record payment'));
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Record payment').last,
+      );
+      await tester.pumpAndSettle();
+      expect(o.outstanding, 0);
+      expect(o.paymentStatus, PaymentStatus.paid);
+      expect(find.text('Record payment'), findsNothing);
     });
   }
 }

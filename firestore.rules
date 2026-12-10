@@ -258,20 +258,40 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'paymentStatus', 'history', 'internalNote',
                       'stockDeducted', 'updatedAt', 'lineDiscounts',
-                      'orderDiscount', 'discountTotal', 'total'])
+                      'orderDiscount', 'discountTotal', 'total',
+                      'paymentMethod', 'credit', 'settlements'])
         && (!request.resource.data.diff(resource.data).affectedKeys()
                .hasAny(['lineDiscounts', 'orderDiscount', 'discountTotal', 'total'])
-            || validDiscounts(resource.data, request.resource.data));
+            || validDiscounts(resource.data, request.resource.data))
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['paymentMethod', 'credit', 'settlements'])
+            || validPayment(resource.data, request.resource.data));
 
       allow delete: if false;
+    }
+
+    // Pay now (cash or card on delivery) or credit, which only an admin
+    // gives; credit orders carry their terms.
+    function validTerms(o) {
+      return o.paymentMethod in ['Cash on Delivery', 'Card on Delivery', 'Credit']
+        && (o.paymentMethod == 'Credit') == (o.get('credit', null) is map);
+    }
+
+    // Payment type and settlements change on orders that aren't cancelled.
+    function validPayment(before, o) {
+      return before.status != 'cancelled'
+        && validTerms(o)
+        && o.get('settlements', []) is list
+        && o.get('settlements', []).size() <= 200;
     }
 
     function validDiscounts(before, o) {
       return before.paymentStatus == 'pending'
         && before.status in ['placed', 'qualityCheck', 'packed', 'outForDelivery']
         && o.paymentStatus == 'pending'
+        && o.get('settlements', []).size() == 0
         && o.lineDiscounts is map && o.lineDiscounts.size() <= o.lines.size()
-        && (o.orderDiscount == null || o.orderDiscount is map)
+        && (o.get('orderDiscount', null) == null || o.orderDiscount is map)
         && o.discountTotal is number
         && o.discountTotal >= 0
         && o.discountTotal <= o.subtotal
@@ -286,6 +306,9 @@ service cloud.firestore {
       let delivery = get(/databases/$(database)/documents/settings/delivery).data;
       return role in ['customer', 'business']
         && o.createdBy == 'admin'
+        && validTerms(o)
+        && !o.keys().hasAny(['settlements', 'lineDiscounts', 'orderDiscount',
+                             'discountTotal'])
         && o.series == series
         && o.seq is int
         && orderId == series + '_' + pad6(o.seq)
@@ -307,6 +330,11 @@ service cloud.firestore {
       let series = mySeries();
       let delivery = get(/databases/$(database)/documents/settings/delivery).data;
       return o.uid == request.auth.uid
+        // Customers pay now; credit, discounts and settlements come only
+        // from the admin.
+        && o.paymentMethod in ['Cash on Delivery', 'Card on Delivery']
+        && !o.keys().hasAny(['credit', 'settlements', 'lineDiscounts',
+                             'orderDiscount', 'discountTotal', 'createdBy'])
         && o.series == series
         && o.seq is int
         && orderId == series + '_' + pad6(o.seq)
