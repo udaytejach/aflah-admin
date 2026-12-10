@@ -12,6 +12,7 @@ import 'screens/categories_screen.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/invoices_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/new_order_screen.dart';
 import 'screens/not_found_screen.dart';
 import 'screens/order_detail_screen.dart';
 import 'screens/orders_screen.dart';
@@ -30,6 +31,11 @@ import 'data/feedback_repository.dart';
 import 'screens/reviews_screen.dart';
 import 'screens/stock_alerts_screen.dart';
 import 'state/feedback_store.dart';
+import 'state/purchase_store.dart';
+import 'data/purchase_repository.dart';
+import 'screens/purchases_screen.dart';
+import 'screens/purchase_form_screen.dart';
+import 'screens/profit_screen.dart';
 import 'widgets/shell.dart';
 
 Future<void> main() async {
@@ -55,6 +61,7 @@ Future<void> main() async {
       orders: OrderStore(FirestoreOrderRepository(), auth),
       settings: settings,
       feedback: FeedbackStore(FirestoreFeedbackRepository(), auth),
+      purchases: PurchaseStore(FirestorePurchaseRepository(), auth),
     ),
   );
 }
@@ -68,6 +75,7 @@ class AflahAdminApp extends StatefulWidget {
     required this.orders,
     required this.settings,
     required this.feedback,
+    required this.purchases,
   });
 
   final AuthStore auth;
@@ -84,6 +92,9 @@ class AflahAdminApp extends StatefulWidget {
 
   /// Reviews and stock alerts; live while an admin is signed in.
   final FeedbackStore feedback;
+
+  /// Purchases from suppliers; live while an admin is signed in.
+  final PurchaseStore purchases;
 
   @override
   State<AflahAdminApp> createState() => _AflahAdminAppState();
@@ -127,6 +138,10 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
                 s,
                 OrdersScreen(initialStatus: s.uri.queryParameters['status']),
               ),
+            ),
+            GoRoute(
+              path: '/orders/new',
+              pageBuilder: (c, s) => page(s, const NewOrderScreen()),
             ),
             GoRoute(
               path: '/orders/:id',
@@ -185,6 +200,18 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
               pageBuilder: (c, s) => page(s, const StockAlertsScreen()),
             ),
             GoRoute(
+              path: '/purchases',
+              pageBuilder: (c, s) => page(s, const PurchasesScreen()),
+            ),
+            GoRoute(
+              path: '/purchases/new',
+              pageBuilder: (c, s) => page(s, const PurchaseFormScreen()),
+            ),
+            GoRoute(
+              path: '/profit',
+              pageBuilder: (c, s) => page(s, const ProfitScreen()),
+            ),
+            GoRoute(
               path: '/settings',
               pageBuilder: (c, s) => page(s, const SettingsScreen()),
             ),
@@ -214,6 +241,7 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
         ChangeNotifierProvider.value(value: _orders),
         ChangeNotifierProvider.value(value: _settings),
         ChangeNotifierProvider.value(value: widget.feedback),
+        ChangeNotifierProvider.value(value: widget.purchases),
       ],
       child: MaterialApp.router(
         title: 'AFLAH Admin',

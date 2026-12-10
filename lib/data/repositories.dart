@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter/foundation.dart' show debugPrint;
 
 import '../models/category.dart';
+import '../models/new_order.dart';
 import '../models/order.dart';
 import '../models/product.dart';
 import 'stock.dart';
@@ -94,6 +95,24 @@ abstract class OrderRepository {
   /// subtracted once, and added back if it leaves delivered. Returns what
   /// happened to stock, for the admin, or null when stock did not move.
   Future<String?> saveOrder(Order order);
+
+  /// Places [o] for its customer, numbered in their series, with delivery
+  /// charged from the current settings. Returns the order number.
+  Future<String> createOrder(NewAdminOrder o);
+
+  /// Saves the order's discounts and its new total.
+  Future<void> saveDiscounts(Order order);
+
+  /// The customer's saved delivery addresses; empty if none or unreadable.
+  Future<List<DeliveryAddress>> addresses(String uid);
+}
+
+/// Why an order could not be created, in words for the admin.
+class OrderCreateFailure implements Exception {
+  const OrderCreateFailure(this.message);
+  final String message;
+  @override
+  String toString() => message;
 }
 
 class FirestoreOrderRepository implements OrderRepository {
@@ -181,16 +200,137 @@ class FirestoreOrderRepository implements OrderRepository {
     );
     return summary;
   }
-}
-
-/// Fixed orders, for tests.
-class MemoryOrderRepository implements OrderRepository {
-  MemoryOrderRepository(this.orders);
-  final List<Order> orders;
-  final saved = <String>[];
 
   @override
-  Stream<List<Order>> watchOrders() => Stream.value(orders);
+  Future<String> createOrder(NewAdminOrder o) async {
+    final counterRef = _db.doc('counters/${o.series}');
+    final settingsRef = _db.doc('settings/delivery');
+    late String id;
+    try {
+      await _db.runTransaction<void>((tx) async {
+        // Delivery charges as the store would charge them now; the database
+        // rules check them again.
+        final settings = await tx.get(settingsRef);
+        if (!settings.exists) {
+          throw const OrderCreateFailure(
+            'Delivery charges are not set up yet. Set them in Settings first.',
+          );
+        }
+        final fee = settings.data()!['fee'] as num;
+        final freeAbove = settings.data()!['freeAbove'] as num;
+        final counter = await tx.get(counterRef);
+        final seq = ((counter.data()?['last'] as num?) ?? 0).toInt() + 1;
+        id = orderNumber(o.series, seq);
+        final subtotal = o.subtotal;
+        final shipping = o.shippingUnder(fee, freeAbove);
+        tx.set(_db.doc('orders/$id'), {
+          'uid': o.user.uid,
+          'series': o.series,
+          'seq': seq,
+          'customer': o.customerMap(),
+          'address': o.address.toMap(),
+          'lines': [for (final l in o.lines) l.toMap()],
+          'subtotal': subtotal,
+          'deliveryFee': fee,
+          'freeDeliveryAbove': freeAbove,
+          'shipping': shipping,
+          'total': subtotal + shipping,
+          'deliveryMethod': shipping == 0 ? 'Free Delivery' : 'Delivery',
+          'paymentMethod': o.paymentMethod,
+          'paymentStatus': 'pending',
+          'status': OrderStatus.placed.name,
+          'history': [
+            {
+              'status': OrderStatus.placed.name,
+              'at': Timestamp.now(),
+              'note': 'Created in the admin panel',
+            },
+          ],
+          'createdBy': 'admin',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        tx.set(counterRef, {'last': seq});
+      });
+    } on OrderCreateFailure {
+      rethrow;
+    } on FirebaseException catch (e) {
+      throw OrderCreateFailure(
+        e.code == 'permission-denied'
+            ? 'The database refused the order. The latest Firestore rules may '
+                  'not be deployed yet, or delivery charges just changed: '
+                  'try again.'
+            : 'Could not create the order (${e.message ?? e.code}).',
+      );
+    }
+    return id;
+  }
+
+  @override
+  Future<void> saveDiscounts(Order order) =>
+      _db.doc('orders/${order.id}').update({
+        ...order.discountMap(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+  @override
+  Future<List<DeliveryAddress>> addresses(String uid) async {
+    try {
+      final s = await _db.collection('users/$uid/addresses').get();
+      return [for (final d in s.docs) DeliveryAddress.fromMap(d.data())];
+    } on FirebaseException catch (e) {
+      debugPrint('OrderRepository: addresses of $uid unreadable: $e');
+      return const [];
+    }
+  }
+}
+
+/// Orders in memory, for tests.
+class MemoryOrderRepository implements OrderRepository {
+  MemoryOrderRepository(this.orders, {this.savedAddresses = const {}});
+  final List<Order> orders;
+  final Map<String, List<DeliveryAddress>> savedAddresses;
+  final saved = <String>[];
+  final discountsSaved = <String>[];
+  DeliverySettings delivery = DeliverySettings.fallback;
+  final _changes = StreamController<List<Order>>.broadcast();
+
+  @override
+  Stream<List<Order>> watchOrders() async* {
+    yield List.of(orders);
+    yield* _changes.stream;
+  }
+
+  @override
+  Future<String> createOrder(NewAdminOrder o) async {
+    final seq = orders.where((x) => x.id.startsWith('${o.series}_')).length + 1;
+    final id = orderNumber(o.series, seq);
+    final subtotal = o.subtotal;
+    final shipping = o.shippingUnder(delivery.fee, delivery.freeAbove);
+    orders.insert(
+      0,
+      Order.fromMap(id, {
+        'uid': o.user.uid,
+        'customer': o.customerMap(),
+        'address': o.address.toMap(),
+        'lines': [for (final l in o.lines) l.toMap()],
+        'subtotal': subtotal,
+        'shipping': shipping,
+        'deliveryMethod': shipping == 0 ? 'Free Delivery' : 'Delivery',
+        'paymentMethod': o.paymentMethod,
+        'createdBy': 'admin',
+        'createdAt': Timestamp.now(),
+      }),
+    );
+    _changes.add(List.of(orders));
+    return id;
+  }
+
+  @override
+  Future<void> saveDiscounts(Order order) async => discountsSaved.add(order.id);
+
+  @override
+  Future<List<DeliveryAddress>> addresses(String uid) async =>
+      savedAddresses[uid] ?? const [];
   @override
   Future<String?> saveOrder(Order order) async {
     saved.add(order.id);

@@ -1,6 +1,10 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/material.dart';
 
+import 'discount.dart';
+
+export 'discount.dart';
+
 /// Fulfilment pipeline. Matches the storefront's order tracker, plus
 /// [cancelled] for admin use.
 enum OrderStatus {
@@ -107,6 +111,16 @@ class OrderLine {
 
   double get total => unitPrice * quantity;
 
+  Map<String, Object?> toMap() => {
+    'productId': productId,
+    'name': name,
+    'variant': variant,
+    'sku': sku,
+    'quantity': quantity,
+    'unitPrice': unitPrice,
+    'imageUrl': imageUrl,
+  };
+
   factory OrderLine.fromMap(Map<String, dynamic> m) => OrderLine(
     productId: '${m['productId'] ?? ''}',
     name: '${m['name'] ?? ''}',
@@ -154,12 +168,27 @@ class Order {
   final List<StatusEvent> history;
   String internalNote;
 
+  /// Discounts on single lines, by line index.
+  Map<int, Discount> lineDiscounts;
+
+  /// Discount on the whole order, taken after the line discounts.
+  Discount? orderDiscount;
+
+  /// Who created it: empty for the storefront, 'admin' for the admin panel.
+  final String createdBy;
+
   /// Whether this order's quantities have been taken out of product stock.
   /// Set together with the stock change, so it is never applied twice.
   bool stockDeducted;
 
-  /// Delivered goods have left the warehouse; nothing else holds stock.
-  bool get shouldDeductStock => status == OrderStatus.delivered;
+  /// Stock comes off once the order is packed, and stays off while it is
+  /// out for delivery and after delivery. Moving it back before packing,
+  /// or cancelling it, returns the stock.
+  bool get shouldDeductStock => const {
+    OrderStatus.packed,
+    OrderStatus.outForDelivery,
+    OrderStatus.delivered,
+  }.contains(status);
 
   Order({
     required this.id,
@@ -176,10 +205,50 @@ class Order {
     required this.history,
     this.internalNote = '',
     this.stockDeducted = false,
-  });
+    Map<int, Discount>? lineDiscounts,
+    this.orderDiscount,
+    this.createdBy = '',
+    this.storedSubtotal,
+  }) : lineDiscounts = lineDiscounts ?? {};
 
-  double get subtotal => lines.fold(0, (s, l) => s + l.total);
-  double get total => subtotal + shipping;
+  /// The subtotal stored on the order, exactly as written there; the
+  /// database checks totals against it.
+  final double? storedSubtotal;
+
+  /// Items at full price.
+  double get subtotal =>
+      storedSubtotal ?? lines.fold<double>(0, (s, l) => s + l.total);
+
+  /// What the discount on line [i] takes off.
+  double lineDiscountAmount(int i) =>
+      lineDiscounts[i]?.amountOn(lines[i].total) ?? 0;
+
+  /// Line [i] after its own discount.
+  double lineNet(int i) => roundQar(lines[i].total - lineDiscountAmount(i));
+
+  double get lineDiscountTotal => roundQar(
+    [for (var i = 0; i < lines.length; i++) lineDiscountAmount(i)]
+        .fold<double>(0, (s, v) => s + v),
+  );
+
+  /// Items after line discounts: what the order discount applies to.
+  double get itemsAfterLineDiscounts => roundQar(subtotal - lineDiscountTotal);
+
+  double get orderDiscountAmount =>
+      orderDiscount?.amountOn(itemsAfterLineDiscounts) ?? 0;
+
+  /// Everything taken off: line discounts plus the order discount.
+  double get discountTotal => roundQar(lineDiscountTotal + orderDiscountAmount);
+
+  bool get hasDiscount => discountTotal > 0;
+
+  /// Discounts can change until the order is paid, delivered or cancelled.
+  bool get discountEditable =>
+      status.isOpen && paymentStatus == PaymentStatus.pending;
+
+  /// Delivery is charged as when the order was placed; discounts don't
+  /// change it.
+  double get total => subtotal - discountTotal + shipping;
   int get itemCount => lines.fold(0, (s, l) => s + l.quantity);
 
   /// Revenue counted in reports (cancelled orders excluded).
@@ -229,8 +298,26 @@ class Order {
           : history,
       internalNote: '${m['internalNote'] ?? ''}',
       stockDeducted: m['stockDeducted'] == true,
+      createdBy: '${m['createdBy'] ?? ''}',
+      storedSubtotal: (m['subtotal'] as num?)?.toDouble(),
+      lineDiscounts: {
+        for (final e in ((m['lineDiscounts'] as Map?) ?? const {}).entries)
+          ?int.tryParse('${e.key}'): ?Discount.fromMap(e.value),
+      },
+      orderDiscount: Discount.fromMap(m['orderDiscount']),
     );
   }
+
+  /// The discount fields, with the amounts they take off and the new total.
+  Map<String, Object?> discountMap() => {
+    'lineDiscounts': {
+      for (final e in lineDiscounts.entries)
+        if (e.key < lines.length) '${e.key}': e.value.toMap(lines[e.key].total),
+    },
+    'orderDiscount': orderDiscount?.toMap(itemsAfterLineDiscounts),
+    'discountTotal': discountTotal,
+    'total': total,
+  };
 
   /// The fields the admin panel may change.
   Map<String, Object?> fulfilmentMap() => {

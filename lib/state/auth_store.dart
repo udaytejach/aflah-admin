@@ -128,8 +128,8 @@ class MemoryAuthBackend implements AuthBackend {
 
 /// Admin session state for the UI and router.
 class AuthStore extends ChangeNotifier {
-  /// Placeholder admin account in Firebase Auth, pre-filled on the login
-  /// screen. Change the password in Firebase before going live.
+  /// The only login the in-memory test backend accepts. Never shown in the
+  /// app: the login screen starts empty.
   static const placeholderEmail = 'admin@aflah.qa';
   static const placeholderPassword = 'aflah2026';
 

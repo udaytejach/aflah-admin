@@ -15,8 +15,9 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _email = TextEditingController(text: AuthStore.placeholderEmail);
-  final _password = TextEditingController(text: AuthStore.placeholderPassword);
+  // Empty: the panel is public, so it must not suggest any login.
+  final _email = TextEditingController();
+  final _password = TextEditingController();
   bool _obscure = true;
   String? _error;
 
@@ -115,30 +116,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             )
                           : const Text('Sign in'),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.accentSoft,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          LucideIcons.info,
-                          size: 16,
-                          color: AppColors.gold,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'The placeholder admin login is pre-filled. Just press Sign in.',
-                            style: AppText.sans(12.5, height: 1.4),
-                          ),
-                        ),
-                      ],
                     ),
                   ),
                 ],

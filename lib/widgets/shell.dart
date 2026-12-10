@@ -7,6 +7,7 @@ import '../data/company.dart';
 import '../services/download.dart';
 import '../state/auth_store.dart';
 import '../state/catalog_store.dart';
+import '../state/feedback_store.dart';
 import '../state/order_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
@@ -20,16 +21,23 @@ class _NavItem {
   const _NavItem(this.label, this.icon, this.path);
 }
 
-const _nav = [
+/// The menu: section titles (strings) and their pages.
+const _menu = <Object>[
   _NavItem('Dashboard', LucideIcons.layoutDashboard, '/'),
+  'Sales',
   _NavItem('Orders', LucideIcons.shoppingBag, '/orders'),
+  _NavItem('Invoices', LucideIcons.receipt, '/invoices'),
+  _NavItem('Users', LucideIcons.users, '/users'),
+  'Catalog',
   _NavItem('Products', LucideIcons.package, '/products'),
   _NavItem('Categories', LucideIcons.layoutGrid, '/categories'),
-  _NavItem('Reviews', LucideIcons.messageSquare, '/reviews'),
   _NavItem('Stock alerts', LucideIcons.bellRing, '/stock-alerts'),
-  _NavItem('Users', LucideIcons.users, '/users'),
-  _NavItem('Invoices', LucideIcons.receipt, '/invoices'),
+  _NavItem('Reviews', LucideIcons.messageSquare, '/reviews'),
+  'Purchasing & finance',
+  _NavItem('Purchases', LucideIcons.receiptText, '/purchases'),
+  _NavItem('Profit & loss', LucideIcons.trendingUp, '/profit'),
   _NavItem('Reports', LucideIcons.chartColumn, '/reports'),
+  'Store',
   _NavItem('Settings', LucideIcons.settings, '/settings'),
 ];
 
@@ -119,162 +127,212 @@ class _Sidebar extends StatelessWidget {
     final stockAlerts = context.select<CatalogStore, int>(
       (s) => s.lowStockCount + s.outOfStockCount,
     );
+    final pendingReviews = context.select<FeedbackStore, int>(
+      (s) => s.pendingReviews,
+    );
+    final waitingAlerts = context.select<FeedbackStore, int>(
+      (s) => s.waitingAlerts,
+    );
+    // Scrolls when the menu is taller than the window; otherwise the info
+    // card sits at the bottom.
     return Container(
       color: AppColors.surface,
       child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
-              child: Row(
-                children: [
-                  const AflahLogo(height: 46),
-                  const SizedBox(width: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.primarySoft,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      'ADMIN',
-                      style: AppText.sans(
-                        11,
-                        weight: FontWeight.w800,
-                        color: AppColors.primary,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            for (final item in _nav)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 2,
-                ),
-                child: Material(
-                  color: _active(item.path)
-                      ? AppColors.primary
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(10),
-                  child: ListTile(
-                    dense: true,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    leading: Icon(
-                      item.icon,
-                      size: 19,
-                      color: _active(item.path)
-                          ? Colors.white
-                          : AppColors.textSecondary,
-                    ),
-                    title: Text(
-                      item.label,
-                      style: AppText.sans(
-                        14,
-                        weight: FontWeight.w600,
-                        color: _active(item.path)
-                            ? Colors.white
-                            : AppColors.textPrimary,
-                      ),
-                    ),
-                    trailing: switch (item.path) {
-                      '/orders' when openOrders > 0 => _Count(
-                        openOrders,
-                        _active(item.path),
-                      ),
-                      '/products' when stockAlerts > 0 => _Count(
-                        stockAlerts,
-                        _active(item.path),
-                        warn: true,
-                      ),
-                      _ => null,
-                    },
-                    onTap: () {
-                      if (!Breakpoints.isDesktop(context)) {
-                        Navigator.of(context).pop();
-                      }
-                      context.go(item.path);
-                    },
-                  ),
-                ),
-              ),
-            const Spacer(),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: IntrinsicHeight(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(
-                          LucideIcons.cloud,
-                          size: 15,
-                          color: AppColors.accent,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Live store',
-                          style: AppText.sans(12.5, weight: FontWeight.w700),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Products, categories, users, orders and delivery charges are live from the store database.',
-                      style: AppText.sans(
-                        12,
-                        color: AppColors.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    InkWell(
-                      onTap: () => openUrl(Company.storefrontUrl),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
                       child: Row(
                         children: [
-                          Text(
-                            'View storefront',
-                            style: AppText.sans(
-                              12.5,
-                              weight: FontWeight.w700,
-                              color: AppColors.primary,
+                          const AflahLogo(height: 46),
+                          const SizedBox(width: 10),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.primarySoft,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'ADMIN',
+                              style: AppText.sans(
+                                11,
+                                weight: FontWeight.w800,
+                                color: AppColors.primary,
+                                letterSpacing: 1.2,
+                              ),
                             ),
                           ),
-                          const SizedBox(width: 4),
-                          const Icon(
-                            LucideIcons.externalLink,
-                            size: 13,
-                            color: AppColors.primary,
-                          ),
                         ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final entry in _menu)
+                      switch (entry) {
+                        String title => _SectionLabel(title),
+                        _NavItem item => Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 2,
+                          ),
+                          child: Material(
+                            color: _active(item.path)
+                                ? AppColors.primary
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                            child: ListTile(
+                              dense: true,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              leading: Icon(
+                                item.icon,
+                                size: 19,
+                                color: _active(item.path)
+                                    ? Colors.white
+                                    : AppColors.textSecondary,
+                              ),
+                              title: Text(
+                                item.label,
+                                style: AppText.sans(
+                                  14,
+                                  weight: FontWeight.w600,
+                                  color: _active(item.path)
+                                      ? Colors.white
+                                      : AppColors.textPrimary,
+                                ),
+                              ),
+                              trailing: switch (item.path) {
+                                '/orders' when openOrders > 0 => _Count(
+                                  openOrders,
+                                  _active(item.path),
+                                ),
+                                '/products' when stockAlerts > 0 => _Count(
+                                  stockAlerts,
+                                  _active(item.path),
+                                  warn: true,
+                                ),
+                                '/stock-alerts' when waitingAlerts > 0 =>
+                                  _Count(waitingAlerts, _active(item.path)),
+                                '/reviews' when pendingReviews > 0 => _Count(
+                                  pendingReviews,
+                                  _active(item.path),
+                                ),
+                                _ => null,
+                              },
+                              onTap: () {
+                                if (!Breakpoints.isDesktop(context)) {
+                                  Navigator.of(context).pop();
+                                }
+                                context.go(item.path);
+                              },
+                            ),
+                          ),
+                        ),
+                        _ => const SizedBox.shrink(),
+                      },
+                    const Spacer(),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  LucideIcons.cloud,
+                                  size: 15,
+                                  color: AppColors.accent,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Live store',
+                                  style: AppText.sans(
+                                    12.5,
+                                    weight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Products, categories, users, orders and delivery charges are live from the store database.',
+                              style: AppText.sans(
+                                12,
+                                color: AppColors.textSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            InkWell(
+                              onTap: () => openUrl(Company.storefrontUrl),
+                              child: Row(
+                                children: [
+                                  Text(
+                                    'View storefront',
+                                    style: AppText.sans(
+                                      12.5,
+                                      weight: FontWeight.w700,
+                                      color: AppColors.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  const Icon(
+                                    LucideIcons.externalLink,
+                                    size: 13,
+                                    color: AppColors.primary,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// A small heading between groups of menu items.
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(26, 16, 16, 6),
+    child: Text(
+      title.toUpperCase(),
+      style: AppText.sans(
+        11,
+        weight: FontWeight.w800,
+        color: AppColors.textSecondary,
+        letterSpacing: 1.1,
+      ),
+    ),
+  );
 }
 
 class _Count extends StatelessWidget {

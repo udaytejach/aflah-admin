@@ -8,6 +8,7 @@ import '../services/exports.dart';
 import '../state/order_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/discounts.dart';
 import '../widgets/invoice_view.dart';
 import 'not_found_screen.dart';
 
@@ -37,7 +38,7 @@ class OrderDetailScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'This order was delivered before stock tracking. Subtract '
+                  'This order was packed before stock tracking. Subtract '
                   'its quantities from product stock?',
                   style: AppText.sans(13, color: AppColors.textSecondary),
                 ),
@@ -117,41 +118,76 @@ class _ItemsPanel extends StatelessWidget {
   final Order order;
   const _ItemsPanel({required this.order});
 
+  Future<void> _editLine(BuildContext context, int i) async {
+    final o = order;
+    final l = o.lines[i];
+    final choice = await showDiscountDialog(
+      context,
+      title: 'Discount on ${l.name}',
+      subtitle:
+          '${l.variant} · ${l.quantity} × ${qar(l.unitPrice)}. '
+          'Taken off this line.',
+      base: l.total,
+      current: o.lineDiscounts[i],
+    );
+    if (choice == null || !context.mounted) return;
+    final lines = Map<int, Discount>.of(o.lineDiscounts);
+    switch (choice) {
+      case DiscountSet(:final discount):
+        lines[i] = discount;
+      case DiscountRemoved():
+        lines.remove(i);
+    }
+    _save(context, lines, o.orderDiscount);
+  }
+
+  Future<void> _editOrder(BuildContext context) async {
+    final o = order;
+    final choice = await showDiscountDialog(
+      context,
+      title: 'Order discount',
+      subtitle: o.lineDiscountTotal > 0
+          ? 'Taken off the items after their own discounts. Delivery is not '
+                'discounted.'
+          : 'Taken off the items. Delivery is not discounted.',
+      base: o.itemsAfterLineDiscounts,
+      current: o.orderDiscount,
+    );
+    if (choice == null || !context.mounted) return;
+    _save(context, o.lineDiscounts, switch (choice) {
+      DiscountSet(:final discount) => discount,
+      DiscountRemoved() => null,
+    });
+  }
+
+  void _save(BuildContext context, Map<int, Discount> lines, Discount? d) {
+    final ok = context.read<OrderStore>().setDiscounts(
+      order,
+      lines: lines,
+      order: d,
+    );
+    showToast(
+      context,
+      ok ? 'Discount saved · new total ${qar(order.total)}' : 'Discounts are locked once an order is paid, delivered or cancelled',
+      icon: ok ? LucideIcons.tag : LucideIcons.info,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final o = order;
-    Widget total(String l, String v, {bool bold = false}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              l,
-              style: AppText.sans(
-                bold ? 15 : 13.5,
-                weight: bold ? FontWeight.w800 : FontWeight.w400,
-              ),
-            ),
-          ),
-          Text(
-            v,
-            style: AppText.sans(
-              bold ? 15 : 13.5,
-              weight: bold ? FontWeight.w800 : FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
+    final editable = o.discountEditable;
     return Panel(
       title: 'Items (${o.itemCount})',
       trailing: StatusChip(o.status.label, o.status.color),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final l in o.lines)
+          for (final (i, l) in o.lines.indexed)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 8),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   InkWell(
                     onTap: () => context.go('/products/${l.productId}'),
@@ -180,21 +216,66 @@ class _ItemsPanel extends StatelessWidget {
                             color: AppColors.textSecondary,
                           ),
                         ),
+                        if (o.lineDiscounts[i] case final d?)
+                          Text(
+                            'Discount ${d.label}: '
+                            '-${qar(o.lineDiscountAmount(i))}',
+                            style: AppText.sans(
+                              12.5,
+                              weight: FontWeight.w600,
+                              color: savingsGreen,
+                            ),
+                          ),
+                        if (editable)
+                          TextButton.icon(
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            onPressed: () => _editLine(context, i),
+                            icon: const Icon(LucideIcons.tag, size: 14),
+                            label: Text(
+                              o.lineDiscounts.containsKey(i)
+                                  ? 'Edit discount'
+                                  : 'Add discount',
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  Text(
-                    qar(l.total),
-                    style: AppText.sans(14, weight: FontWeight.w700),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (o.lineDiscounts.containsKey(i))
+                        Text(
+                          qar(l.total),
+                          style: AppText.sans(
+                            12.5,
+                            color: AppColors.textSecondary,
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                      Text(
+                        qar(o.lineNet(i)),
+                        style: AppText.sans(14, weight: FontWeight.w700),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           const Divider(height: 24),
-          total('Subtotal', qar(o.subtotal)),
-          total(o.deliveryMethod, o.shipping == 0 ? 'FREE' : qar(o.shipping)),
-          const Divider(height: 18),
-          total('Total', qar(o.total), bold: true),
+          OrderTotals(
+            order: o,
+            onEditOrderDiscount: editable ? () => _editOrder(context) : null,
+          ),
+          if (!editable && o.status.isOpen && !o.hasDiscount) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Discounts can be added only before the order is paid.',
+              style: AppText.sans(12, color: AppColors.textSecondary),
+            ),
+          ],
         ],
       ),
     );

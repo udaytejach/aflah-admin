@@ -159,7 +159,8 @@ class _DeliveryFormState extends State<_DeliveryForm> {
                 f == null || a == null
                     ? ' '
                     : 'Orders under ${qar(a)} pay ${qar(f)} delivery; '
-                          'orders of ${qar(a)} or more deliver free. No taxes.',
+                          'orders of ${qar(a)} or more deliver free. Business '
+                          'accounts always get free delivery. No taxes.',
                 style: AppText.sans(13.5, color: AppColors.textSecondary),
               );
             },

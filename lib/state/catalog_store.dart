@@ -144,7 +144,13 @@ class CatalogStore extends ChangeNotifier {
 
   /// Deletes a category; its products move to [moveProductsTo] if given,
   /// otherwise they are deleted too.
+  /// Refused (nothing changes) when its products would be deleted while
+  /// some still hold stock.
   void deleteCategory(String id, {String? moveProductsTo}) {
+    if (moveProductsTo == null &&
+        _products.any((p) => p.categoryId == id && p.totalStock > 0)) {
+      return;
+    }
     if (moveProductsTo != null) {
       for (final p in _products.where((p) => p.categoryId == id)) {
         p.categoryId = moveProductsTo;
@@ -205,8 +211,13 @@ class CatalogStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Deletes the products that have no stock left; ones still holding
+  /// stock are kept (the screens warn before getting here).
   void deleteProducts(Iterable<String> ids) {
-    final set = ids.toSet();
+    final set = {
+      for (final id in ids)
+        if ((productById(id)?.totalStock ?? 0) == 0) id,
+    };
     _products.removeWhere((p) => set.contains(p.id));
     for (final id in set) {
       _save(repo.deleteProduct(id));

@@ -51,15 +51,23 @@ void main() {
     );
   });
 
-  test('saving follows the status: deducted only while delivered', () async {
+  test('saving follows the status: deducted from packed on', () async {
     final o = Order.fromMap('POU_000001', {
-      'status': 'outForDelivery',
+      'status': 'qualityCheck',
       'lines': [
         {'productId': 'p1', 'sku': 'D-500', 'quantity': 2},
       ],
     });
     expect(o.stockDeducted, isFalse);
     final repo = MemoryOrderRepository([o]);
+    await repo.saveOrder(o);
+    expect(o.stockDeducted, isFalse); // not packed yet
+    o.status = OrderStatus.packed;
+    await repo.saveOrder(o);
+    expect(o.stockDeducted, isTrue);
+    o.status = OrderStatus.outForDelivery;
+    await repo.saveOrder(o);
+    expect(o.stockDeducted, isTrue);
     o.status = OrderStatus.delivered;
     await repo.saveOrder(o);
     expect(o.stockDeducted, isTrue);

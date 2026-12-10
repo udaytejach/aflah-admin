@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:flutter/foundation.dart';
 
 import '../data/repositories.dart';
+import '../models/new_order.dart';
 import '../models/order.dart';
 import 'auth_store.dart';
 
@@ -147,7 +148,37 @@ class OrderStore extends ChangeNotifier {
     _save(o);
   }
 
-  /// For an order delivered before stock tracking: subtracts its quantities
+  /// Places an order on a customer's behalf; returns its number. Throws
+  /// [OrderCreateFailure] with a message for the admin.
+  Future<String> createOrder(NewAdminOrder o) => repo.createOrder(o);
+
+  /// The customer's saved addresses, to deliver an admin order to.
+  Future<List<DeliveryAddress>> addresses(String uid) => repo.addresses(uid);
+
+  /// Sets the order's discounts: per line (by index) and on the whole
+  /// order. Refused (false) once it is paid, delivered or cancelled.
+  bool setDiscounts(
+    Order o, {
+    required Map<int, Discount> lines,
+    required Discount? order,
+  }) {
+    if (!o.discountEditable) return false;
+    o.lineDiscounts = {
+      for (final e in lines.entries)
+        if (e.key >= 0 && e.key < o.lines.length && e.value.value > 0)
+          e.key: e.value,
+    };
+    o.orderDiscount = (order?.value ?? 0) > 0 ? order : null;
+    notifyListeners();
+    repo.saveDiscounts(o).catchError((Object e) {
+      debugPrint('OrderStore: could not save discounts on ${o.id}: $e');
+      _writeError = 'Could not save the discount on ${o.id}: $e';
+      notifyListeners();
+    });
+    return true;
+  }
+
+  /// For an order packed before stock tracking: subtracts its quantities
   /// now. Saving reconciles stock with the status, so a plain save does it.
   void deductStock(Order o) {
     if (o.shouldDeductStock && !o.stockDeducted) _save(o);

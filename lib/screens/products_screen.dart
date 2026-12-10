@@ -8,6 +8,7 @@ import '../services/exports.dart';
 import '../state/catalog_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/product_delete.dart';
 
 class ProductsScreen extends StatefulWidget {
   /// 'alerts' shows low + out of stock products.
@@ -83,23 +84,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
   ].join(' · ');
 
   Future<void> _delete(List<Product> items) async {
-    final store = context.read<CatalogStore>();
-    final ok = await confirmDialog(
-      context,
-      title: items.length == 1
-          ? 'Delete "${items.first.name}"?'
-          : 'Delete ${items.length} products?',
-      message: 'This removes them from the catalog. Past orders keep their line items.',
-    );
-    if (!ok || !mounted) return;
-    store.deleteProducts(items.map((p) => p.id));
-    setState(_selected.clear);
-    showToast(
-      context,
-      items.length == 1
-          ? 'Product deleted'
-          : '${items.length} products deleted',
-    );
+    if (await deleteProductsChecked(context, items) && mounted) {
+      setState(_selected.clear);
+    }
   }
 
   @override

@@ -75,11 +75,13 @@ class SalesReport {
     final units = <String, int>{};
     final revenue = <String, double>{};
     for (final o in valid) {
-      for (final l in o.lines) {
+      for (final (i, l) in o.lines.indexed) {
         final k = key(l);
         (orders[k] ??= {}).add(o.id);
         units[k] = (units[k] ?? 0) + l.quantity;
-        revenue[k] = (revenue[k] ?? 0) + l.total;
+        // After the line's own discount; an order discount isn't split
+        // between products.
+        revenue[k] = (revenue[k] ?? 0) + o.lineNet(i);
       }
     }
     final rows = [

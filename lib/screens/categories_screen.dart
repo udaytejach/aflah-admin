@@ -9,6 +9,7 @@ import '../services/exports.dart';
 import '../state/catalog_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/product_delete.dart';
 
 class CategoriesScreen extends StatefulWidget {
   const CategoriesScreen({super.key});
@@ -58,6 +59,15 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
       ),
     );
     if (result == null || !result.$1 || !mounted) return;
+    if (result.$2 == null) {
+      // Deleting the products too: only allowed when none has stock left.
+      final all = store.products.where((p) => p.categoryId == c.id).toList();
+      final inStock = all.where((p) => p.totalStock > 0).toList();
+      if (inStock.isNotEmpty) {
+        await showProductStockWarning(context, inStock, total: all.length);
+        return;
+      }
+    }
     store.deleteCategory(c.id, moveProductsTo: result.$2);
     showToast(
       context,

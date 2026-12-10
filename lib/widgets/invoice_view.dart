@@ -5,6 +5,7 @@ import '../data/company.dart';
 import '../models/order.dart';
 import '../services/exports.dart';
 import '../theme/app_theme.dart';
+import 'discounts.dart';
 import 'common.dart';
 
 /// On-screen invoice preview with a PDF download button.
@@ -188,7 +189,7 @@ class InvoiceView extends StatelessWidget {
                 ),
         ),
         const SizedBox(height: 18),
-        for (final l in o.lines)
+        for (final (i, l) in o.lines.indexed)
           Container(
             padding: const EdgeInsets.symmetric(vertical: 10),
             decoration: const BoxDecoration(
@@ -208,6 +209,15 @@ class InvoiceView extends StatelessWidget {
                         '${l.variant} · ${l.sku}',
                         style: AppText.sans(12, color: AppColors.textSecondary),
                       ),
+                      if (o.lineDiscounts[i] case final d?)
+                        Text(
+                          'Discount ${d.label}: -${qar(o.lineDiscountAmount(i))}',
+                          style: AppText.sans(
+                            12,
+                            weight: FontWeight.w600,
+                            color: savingsGreen,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -218,10 +228,24 @@ class InvoiceView extends StatelessWidget {
                 const SizedBox(width: 16),
                 SizedBox(
                   width: 96,
-                  child: Text(
-                    qar(l.total),
-                    textAlign: TextAlign.right,
-                    style: AppText.sans(13.5, weight: FontWeight.w700),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (o.lineDiscounts.containsKey(i))
+                        Text(
+                          qar(l.total),
+                          style: AppText.sans(
+                            12,
+                            color: AppColors.textSecondary,
+                            decoration: TextDecoration.lineThrough,
+                          ),
+                        ),
+                      Text(
+                        qar(o.lineNet(i)),
+                        textAlign: TextAlign.right,
+                        style: AppText.sans(13.5, weight: FontWeight.w700),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -230,20 +254,7 @@ class InvoiceView extends StatelessWidget {
         const SizedBox(height: 12),
         Align(
           alignment: Alignment.centerRight,
-          child: SizedBox(
-            width: 300,
-            child: Column(
-              children: [
-                _total('Subtotal (${o.itemCount} items)', qar(o.subtotal)),
-                _total(
-                  o.deliveryMethod,
-                  o.shipping == 0 ? 'FREE' : qar(o.shipping),
-                ),
-                const Divider(height: 18),
-                _total('Total (QAR)', qar(o.total), bold: true),
-              ],
-            ),
-          ),
+          child: SizedBox(width: 320, child: OrderTotals(order: o)),
         ),
         const SizedBox(height: 18),
         Text(
@@ -255,28 +266,4 @@ class InvoiceView extends StatelessWidget {
       ],
     );
   }
-
-  Widget _total(String l, String v, {bool bold = false}) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            l,
-            style: AppText.sans(
-              bold ? 15 : 13,
-              weight: bold ? FontWeight.w800 : FontWeight.w400,
-            ),
-          ),
-        ),
-        Text(
-          v,
-          style: AppText.sans(
-            bold ? 15 : 13,
-            weight: bold ? FontWeight.w800 : FontWeight.w600,
-          ),
-        ),
-      ],
-    ),
-  );
 }

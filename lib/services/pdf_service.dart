@@ -248,6 +248,7 @@ class PdfService {
     bool packingSlip = false,
   }) {
     final cancelled = o.status == OrderStatus.cancelled;
+    final lineDisc = o.lineDiscountTotal > 0;
     pw.Widget block(String title, List<String> lines) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -338,7 +339,16 @@ class PdfService {
       pw.TableHelper.fromTextArray(
         headers: packingSlip
             ? ['#', 'Item', 'Size', 'SKU', 'Qty', 'Packed']
-            : ['#', 'Item', 'Size', 'SKU', 'Qty', 'Unit price', 'Amount'],
+            : [
+                '#',
+                'Item',
+                'Size',
+                'SKU',
+                'Qty',
+                'Unit price',
+                if (lineDisc) 'Discount',
+                'Amount',
+              ],
         data: [
           for (var i = 0; i < o.lines.length; i++)
             packingSlip
@@ -357,7 +367,12 @@ class PdfService {
                     _s(o.lines[i].sku),
                     '${o.lines[i].quantity}',
                     qar(o.lines[i].unitPrice),
-                    qar(o.lines[i].total),
+                    if (lineDisc)
+                      o.lineDiscounts[i] == null
+                          ? '-'
+                          : '-${qar(o.lineDiscountAmount(i))}'
+                                '${o.lineDiscounts[i]!.isPercent ? ' (${o.lineDiscounts[i]!.label})' : ''}',
+                    qar(o.lineNet(i)),
                   ],
         ],
         headerStyle: _t(8.5, bold: true, color: PdfColors.white),
@@ -380,12 +395,13 @@ class PdfService {
               }
             : {
                 0: const pw.FixedColumnWidth(22),
-                1: const pw.FlexColumnWidth(4),
+                1: pw.FlexColumnWidth(lineDisc ? 3.4 : 4),
                 2: const pw.FlexColumnWidth(1.4),
-                3: const pw.FlexColumnWidth(2.6),
+                3: pw.FlexColumnWidth(lineDisc ? 2.2 : 2.6),
                 4: const pw.FixedColumnWidth(30),
                 5: const pw.FlexColumnWidth(1.6),
-                6: const pw.FlexColumnWidth(1.6),
+                6: pw.FlexColumnWidth(lineDisc ? 2.2 : 1.6),
+                if (lineDisc) 7: const pw.FlexColumnWidth(1.6),
               },
         cellAlignments: packingSlip
             ? {4: pw.Alignment.center, 5: pw.Alignment.center}
@@ -393,6 +409,7 @@ class PdfService {
                 4: pw.Alignment.center,
                 5: pw.Alignment.centerRight,
                 6: pw.Alignment.centerRight,
+                if (lineDisc) 7: pw.Alignment.centerRight,
               },
       ),
       pw.SizedBox(height: 12),
@@ -405,12 +422,25 @@ class PdfService {
               child: pw.Column(
                 children: [
                   _kv('Subtotal (${o.itemCount} items)', qar(o.subtotal)),
+                  if (o.lineDiscountTotal > 0)
+                    _kv('Item discounts', '-${qar(o.lineDiscountTotal)}'),
+                  if (o.orderDiscount case final d?)
+                    _kv(
+                      'Order discount (${d.label})',
+                      '-${qar(o.orderDiscountAmount)}',
+                    ),
                   _kv(
                     o.deliveryMethod,
                     o.shipping == 0 ? 'FREE' : qar(o.shipping),
                   ),
                   pw.Divider(color: _line),
                   _kv('Total (QAR)', qar(o.total), bold: true, size: 12),
+                  if (o.hasDiscount)
+                    _kv(
+                      'Total discount',
+                      '-${qar(o.discountTotal)}',
+                      bold: true,
+                    ),
                   pw.SizedBox(height: 4),
                   pw.Align(
                     alignment: pw.Alignment.centerRight,

@@ -8,9 +8,15 @@ import 'package:aflah_admin/state/feedback_store.dart';
 import 'package:aflah_admin/services/download.dart';
 import 'package:aflah_admin/data/repositories.dart';
 import 'package:aflah_admin/data/seed_orders.dart';
+import 'package:aflah_admin/models/new_order.dart';
 import 'package:aflah_admin/models/order.dart';
 import 'package:aflah_admin/state/order_store.dart';
 import 'package:aflah_admin/state/settings_store.dart';
+import 'package:aflah_admin/state/purchase_store.dart';
+import 'package:aflah_admin/state/profit_report.dart';
+import 'package:aflah_admin/data/purchase_repository.dart';
+import 'package:aflah_admin/models/purchase.dart';
+import 'package:aflah_admin/theme/app_theme.dart';
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:aflah_admin/data/user_repository.dart';
 import 'package:aflah_admin/models/category.dart';
@@ -77,7 +83,21 @@ AflahAdminApp testApp() {
     ]),
     auth,
   );
-  _orderRepo = MemoryOrderRepository(seedOrders(_catalog.products));
+  _orderRepo = MemoryOrderRepository(
+    seedOrders(_catalog.products),
+    savedAddresses: {
+      'c1': [
+        const DeliveryAddress(
+          label: 'Home',
+          name: 'Mariam Al-Kuwari',
+          phone: '+974 5512 3344',
+          line1: 'Villa 12, Street 340',
+          area: 'Al Waab',
+          zone: '55',
+        ),
+      ],
+    },
+  );
   final p = _catalog.products.firstWhere((p) => p.totalStock > 0);
   final soldOut = _catalog.products.firstWhere((p) => p.totalStock == 0);
   _feedbackRepo = MemoryFeedbackRepository(
@@ -121,14 +141,28 @@ AflahAdminApp testApp() {
     orders: OrderStore(_orderRepo, auth, clock: () => referenceNow),
     settings: _settings,
     feedback: FeedbackStore(_feedbackRepo, auth),
+    purchases: PurchaseStore(_purchaseRepo, auth),
   );
 }
 
 late SettingsStore _settings;
+late MemoryPurchaseRepository _purchaseRepo;
 
 Future<void> pumpApp(WidgetTester tester, Size size) async {
   _catalog = await testCatalog();
   _settingsRepo = MemorySettingsRepository();
+  // Purchases move stock in the in-memory catalog, as Firestore would.
+  _purchaseRepo = MemoryPurchaseRepository(
+    onStock: (items, sign) {
+      for (final i in items) {
+        final v = _catalog.products
+            .firstWhere((p) => p.id == i.productId)
+            .variants
+            .firstWhere((v) => v.label == i.variant);
+        v.stock += sign * i.quantity;
+      }
+    },
+  );
   _settings = SettingsStore(_settingsRepo);
   await _settings.start();
   tester.view.physicalSize = size;
@@ -136,7 +170,16 @@ Future<void> pumpApp(WidgetTester tester, Size size) async {
   addTearDown(tester.view.reset);
   await tester.pumpWidget(testApp());
   await tester.pumpAndSettle();
-  // Demo credentials are pre-filled.
+  // The login starts empty: the panel is public.
+  expect(find.text(AuthStore.placeholderPassword), findsNothing);
+  await tester.enterText(
+    find.byType(TextField).first,
+    AuthStore.placeholderEmail,
+  );
+  await tester.enterText(
+    find.byType(TextField).last,
+    AuthStore.placeholderPassword,
+  );
   await tester.tap(find.text('Sign in'));
   await tester.pumpAndSettle();
 }
@@ -330,7 +373,30 @@ void main() {
       await tapVisible(tester, find.text('Save changes').last);
       expect(find.text('Changes saved'), findsOneWidget);
 
-      // Delete it
+      // Delete is refused while it has stock: a warning shows the stock
+      await go(tester, '/products/test-dates-syrup');
+      await tapVisible(tester, find.text('Delete').first);
+      expect(find.text("Can't delete: stock remaining"), findsOneWidget);
+      expect(find.text('40 in stock'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'OK'));
+      await tester.pumpAndSettle();
+      expect(find.text('Product deleted'), findsNothing);
+      // The list's delete button (wide table) refuses too: the newest
+      // product, ours with 40 in stock, is the first row
+      await go(tester, '/products');
+      if (find.byTooltip('Delete').evaluate().isNotEmpty) {
+        await tapVisible(tester, find.byTooltip('Delete').first);
+        expect(find.text("Can't delete: stock remaining"), findsOneWidget);
+        expect(find.text('40 in stock'), findsOneWidget);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'OK'));
+        await tester.pumpAndSettle();
+        expect(find.text('Test Date Syrup'), findsWidgets);
+      }
+
+      // At 0 stock it can be deleted
+      await go(tester, '/products/test-dates-syrup');
+      await tester.enterText(find.widgetWithText(TextFormField, 'Stock'), '0');
+      await tapVisible(tester, find.text('Save changes').last);
       await go(tester, '/products/test-dates-syrup');
       await tapVisible(tester, find.text('Delete').first);
       await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
@@ -487,6 +553,10 @@ void main() {
     _catalog = await testCatalog();
     await tester.pumpWidget(testApp());
     await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField).first,
+      AuthStore.placeholderEmail,
+    );
     await tester.enterText(find.byType(TextField).last, 'nope');
     await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
@@ -711,4 +781,337 @@ void main() {
     expect(m['status'], 'packed');
     expect((m['history'] as List).length, 2);
   });
+
+  for (final entry in {
+    'mobile': sizes['mobile']!,
+    'desktop': sizes['desktop']!,
+  }.entries) {
+    testWidgets('${entry.key}: a purchase adds stock and counts in P&L', (
+      tester,
+    ) async {
+      await pumpApp(tester, entry.value);
+      final coffee = _catalog.products[1]; // one size, 4 in stock
+      expect(coffee.variants.single.stock, 4);
+      await go(tester, '/purchases');
+      expect(find.text('No purchases yet'), findsOneWidget);
+      await tapVisible(tester, find.text('New purchase'));
+      expect(find.text('Products bought'), findsOneWidget);
+
+      Finder field(String label) => find.widgetWithText(TextFormField, label);
+      await tester.enterText(field('Supplier *'), 'Doha Wholesale Foods');
+
+      // Product: search, pick from the list; its only size is chosen.
+      await tester.enterText(field('Product'), 'filter coffee');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(coffee.name).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Sells at ${qar(19)}'), findsOneWidget);
+      await tester.enterText(field('Qty'), '10');
+      await tester.enterText(field('Unit cost (QAR)'), '12.50');
+
+      // Other costs: Logistics is there; Customs from the quick-add list.
+      final amounts = find.widgetWithText(TextFormField, 'Amount (QAR)');
+      await tester.enterText(amounts.at(0), '20');
+      await tapVisible(tester, find.text('Customs & duties'));
+      await tester.enterText(amounts.at(1), '5.50');
+      await tester.pumpAndSettle();
+      expect(find.text(qar(125)), findsWidgets); // products
+      expect(find.text(qar(150.5)), findsOneWidget); // total
+
+      // A wrong invoice total blocks the submit.
+      await tester.enterText(field('Invoice total (QAR) *'), '150');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Differs by ${qar(0.5)}'), findsOneWidget);
+      await tapVisible(tester, find.text('Submit purchase'));
+      expect(find.text('Submit this purchase?'), findsNothing);
+      expect(_purchaseRepo.items, isEmpty);
+
+      await tester.enterText(field('Invoice total (QAR) *'), '150.50');
+      await tester.pumpAndSettle();
+      expect(find.text('Matches the total'), findsOneWidget);
+      await tapVisible(tester, find.text('Submit purchase'));
+      expect(
+        find.textContaining('10 units will be added to stock'),
+        findsOneWidget,
+      );
+      await tapVisible(tester, find.text('Submit'));
+      expect(find.text('PUR_000001'), findsOneWidget);
+      expect(coffee.variants.single.stock, 14);
+      final saved = _purchaseRepo.items.single;
+      expect(saved.total, 150.5);
+      expect(saved.items.single.quantity, 10);
+      expect(saved.lines.map((l) => l.label), [
+        'Logistics',
+        'Customs & duties',
+      ]);
+
+      // Profit & loss: products count as Goods.
+      await go(tester, '/profit');
+      expect(find.text(qar(150.5)), findsWidgets);
+      expect(find.text('Goods'), findsOneWidget);
+
+      // Deleting takes the units back out of stock.
+      await go(tester, '/purchases');
+      await tapVisible(tester, find.text('PUR_000001'));
+      expect(find.textContaining('10 × ${qar(12.5)}'), findsOneWidget);
+      await tapVisible(tester, find.text('Delete'));
+      expect(
+        find.textContaining('10 units will be taken back'),
+        findsOneWidget,
+      );
+      await tapVisible(tester, find.text('Delete').last);
+      expect(_purchaseRepo.items, isEmpty);
+      expect(coffee.variants.single.stock, 4);
+    });
+  }
+
+  test('profit & loss: delivered revenue minus purchases', () {
+    Order order(String id, double price, String status, DateTime at) =>
+        Order.fromMap(id, {
+          'status': status,
+          'shipping': 20,
+          'lines': [
+            {'productId': 'p', 'quantity': 2, 'unitPrice': price},
+          ],
+          'createdAt': Timestamp.fromDate(at),
+          'history': [
+            {'status': 'placed', 'at': Timestamp.fromDate(at)},
+            if (status == 'delivered')
+              {
+                'status': 'delivered',
+                'at': Timestamp.fromDate(at.add(const Duration(days: 3))),
+              },
+          ],
+        });
+    Purchase buy(String id, DateTime date, List<CostLine> lines) =>
+        Purchase.fromNew(
+          id,
+          NewPurchase(
+            supplier: 'S',
+            date: date,
+            lines: lines,
+            total: sumOf(lines),
+          ),
+        );
+    final orders = [
+      order('POU_1', 100, 'delivered', DateTime(2026, 11, 10)), // 220
+      // Placed in November, delivered 1 Dec: counts in December.
+      order('POU_2', 50, 'delivered', DateTime(2026, 11, 28)), // 120
+      order('POU_3', 40, 'packed', DateTime(2026, 12, 2)), // open, 100
+      order('POU_4', 40, 'cancelled', DateTime(2026, 12, 2)),
+    ];
+    final purchases = [
+      // Products bought count under "Goods".
+      Purchase.fromNew(
+        'PUR_1',
+        NewPurchase(
+          supplier: 'S',
+          date: DateTime(2026, 11, 5),
+          items: const [
+            PurchaseItem(
+              productId: 'p',
+              name: 'Rice',
+              variant: '1 kg',
+              sku: '',
+              quantity: 10,
+              unitCost: 15,
+            ),
+          ],
+          lines: const [CostLine('Logistics', 30)],
+          total: 180,
+        ),
+      ),
+      buy('PUR_2', DateTime(2026, 12, 1), const [
+        CostLine('goods ', 200),
+        CostLine('Logistics', 20),
+      ]),
+    ];
+    final r = ProfitReport(
+      orders: orders,
+      purchases: purchases,
+      from: DateTime(2026, 11, 1),
+      to: DateTime(2026, 12, 8),
+    );
+    expect(r.revenue, 340);
+    expect(r.deliveryCharges, 40);
+    expect(r.cost, 400);
+    expect(r.profit, -60);
+    expect(r.isLoss, isTrue);
+    expect(r.open.single.id, 'POU_3');
+    expect(r.openValue, 100);
+    expect(r.byHeader.map((h) => (h.label, h.amount)), [
+      ('Goods', 350.0), // "goods " counted with "Goods"
+      ('Logistics', 50.0),
+    ]);
+    final months = r.byMonth;
+    expect(months.map((m) => (m.revenue, m.cost)), [
+      (220.0, 180.0), // November
+      (120.0, 220.0), // December
+    ]);
+
+    final dec = ProfitReport(
+      orders: orders,
+      purchases: purchases,
+      from: DateTime(2026, 12, 1),
+      to: DateTime(2026, 12, 8),
+    );
+    expect(dec.revenue, 120);
+    expect(dec.cost, 220);
+    expect(dec.margin, closeTo(-100 / 120, 1e-9));
+  });
+
+  test('a new purchase must match its cost headers', () {
+    const lines = [CostLine('Goods', 0.1), CostLine('Logistics', 0.2)];
+    expect(sumOf(lines), 0.3);
+    expect(
+      NewPurchase(
+        supplier: 'S',
+        date: DateTime(2026),
+        lines: lines,
+        total: 0.3,
+      ).totalMatches,
+      isTrue,
+    );
+    expect(
+      NewPurchase(
+        supplier: 'S',
+        date: DateTime(2026),
+        lines: lines,
+        total: 0.31,
+      ).totalMatches,
+      isFalse,
+    );
+    expect(purchaseNumber(12), 'PUR_000012');
+    final withItems = NewPurchase(
+      supplier: 'S',
+      date: DateTime(2026),
+      items: const [
+        PurchaseItem(
+          productId: 'p',
+          name: 'Rice',
+          variant: '1 kg',
+          sku: '',
+          quantity: 3,
+          unitCost: 0.35,
+        ),
+      ],
+      lines: const [CostLine('Logistics', 1)],
+      total: 2.05,
+    );
+    expect(withItems.computedTotal, 2.05);
+    expect(withItems.totalMatches, isTrue);
+  });
+
+  for (final entry in {
+    'mobile': sizes['mobile']!,
+    'desktop': sizes['desktop']!,
+  }.entries) {
+    testWidgets('${entry.key}: admin creates an order and discounts it', (
+      tester,
+    ) async {
+      await pumpApp(tester, entry.value);
+      // A product with a size that has at least 2 in stock
+      final product = _catalog.products.firstWhere(
+        (p) =>
+            p.isActive &&
+            p.variants.first.stock >= 2 &&
+            _catalog.products.where((x) => x.name == p.name).length == 1,
+      );
+      final size = product.variants.first;
+
+      await go(tester, '/orders');
+      await tapVisible(tester, find.text('New order'));
+      expect(find.text('Create order'), findsOneWidget);
+      expect(find.text('Choose a customer'), findsOneWidget);
+
+      // Customer: search, pick; their saved address is chosen
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Search customer or business'),
+        'mariam',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Mariam Al-Kuwari').last);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Villa 12, Street 340'), findsOneWidget);
+
+      // Product: search, size, quantity 2
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Add a product'),
+        product.name,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(product.name).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Qty'), '2');
+      await tapVisible(tester, find.text('Add to order'));
+      final gross = size.price * 2;
+      expect(find.text(qar(gross)), findsWidgets);
+
+      // More than the stock is refused
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Add a product'),
+        product.name,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(product.name).last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Qty'),
+        '${size.stock}',
+      );
+      await tapVisible(tester, find.text('Add to order'));
+      expect(find.textContaining('left in stock'), findsOneWidget);
+
+      await tapVisible(tester, find.text('Create order'));
+      final created = _orderRepo.orders.first;
+      expect(created.id, 'POU_000001');
+      expect(created.createdBy, 'admin');
+      expect(created.customer.name, 'Mariam Al-Kuwari');
+      expect(created.address.line1, 'Villa 12, Street 340');
+      expect(created.lines.single.quantity, 2);
+      expect(created.paymentMethod, 'Cash on Delivery');
+      expect(find.text('Order POU_000001'), findsOneWidget);
+
+      // A 10% discount on the line
+      await tapVisible(tester, find.text('Add discount'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Discount (%)'),
+        '10',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Apply'));
+      await tester.pumpAndSettle();
+      final lineOff = roundQar(gross * 0.1);
+      expect(find.text('Discount 10%: -${qar(lineOff)}'), findsOneWidget);
+
+      // QAR 5 off the whole order
+      await tapVisible(tester, find.text('Add order discount'));
+      await tester.tap(find.text('Amount (QAR)'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Discount (QAR)'),
+        '5',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Apply'));
+      await tester.pumpAndSettle();
+
+      final shipping = gross >= 100 ? 0.0 : 20.0;
+      final o = _orderRepo.orders.first;
+      expect(o.discountTotal, roundQar(lineOff + 5));
+      expect(o.total, closeTo(gross - lineOff - 5 + shipping, 1e-9));
+      expect(_orderRepo.discountsSaved, contains('POU_000001'));
+      expect(find.text('Item discounts'), findsOneWidget);
+      expect(find.text('Order discount (QAR 5.00)'), findsOneWidget);
+      expect(find.text('Total discount'), findsOneWidget);
+      expect(find.text('-${qar(o.discountTotal)}'), findsOneWidget);
+      expect(find.text(qar(o.total)), findsWidgets);
+
+      // Once paid, discounts are locked
+      await tapVisible(tester, find.text('Mark as paid'));
+      expect(find.text('Add order discount'), findsNothing);
+      expect(find.text('Edit discount'), findsNothing);
+      expect(find.text('Total discount'), findsOneWidget);
+    });
+  }
 }

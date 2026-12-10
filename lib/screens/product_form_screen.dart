@@ -7,6 +7,7 @@ import '../models/product.dart';
 import '../state/catalog_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/product_delete.dart';
 import 'not_found_screen.dart';
 
 const _badges = ['None', 'Best Seller', 'New Launch', 'Low GI'];
@@ -167,15 +168,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   }
 
   Future<void> _delete() async {
-    final ok = await confirmDialog(
-      context,
-      title: 'Delete "${_draft!.name}"?',
-      message: 'This removes the product from the catalog. Past orders keep their line items.',
-    );
-    if (!ok || !mounted) return;
-    context.read<CatalogStore>().deleteProducts([_draft!.id]);
-    showToast(context, 'Product deleted');
-    context.go('/products');
+    if (await deleteProductsChecked(context, [_draft!]) && mounted) {
+      context.go('/products');
+    }
   }
 
   String? _required(String? v) =>

@@ -280,6 +280,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
           subtitle:
               '${store.orders.length} orders · ${store.openCount} waiting to be fulfilled',
           actions: [
+            ElevatedButton.icon(
+              onPressed: () => context.go('/orders/new'),
+              icon: const Icon(LucideIcons.plus, size: 17),
+              label: const Text('New order'),
+            ),
             ExportMenu(
               onExcel: () => Exports.excel(
                 context,

@@ -59,7 +59,9 @@ service cloud.firestore {
     }
 
     match /users/{uid}/addresses/{addressId} {
-      allow read, delete: if signedIn() && request.auth.uid == uid;
+      // Admins read them to deliver an order they place for the customer.
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow delete: if signedIn() && request.auth.uid == uid;
       allow create, update: if signedIn() && request.auth.uid == uid
         && validAddress(request.resource.data);
     }
@@ -194,6 +196,19 @@ service cloud.firestore {
 
     match /counters/{series} {
       allow read: if signedIn() && (series == mySeries() || isAdmin());
+      // Purchase numbers (PUR): the admin steps them, alongside the purchase.
+      allow create, update: if series == 'PUR' && isAdmin()
+        && request.resource.data.keys().hasOnly(['last'])
+        && request.resource.data.last
+             == (resource == null ? 0 : resource.data.last) + 1
+        && existsAfter(/databases/$(database)/documents/purchases/$('PUR_' + pad6(request.resource.data.last)));
+      // An admin placing an order for a customer steps that customer's
+      // series, alongside the order it numbers.
+      allow create, update: if isAdmin() && series in ['POU', 'POB']
+        && request.resource.data.keys().hasOnly(['last'])
+        && request.resource.data.last
+             == (resource == null ? 0 : resource.data.last) + 1
+        && existsAfter(/databases/$(database)/documents/orders/$(series + '_' + pad6(request.resource.data.last)));
       // Steps by exactly one, and only alongside the order it numbers.
       allow create, update: if signedIn() && series == mySeries()
         && request.resource.data.keys().hasOnly(['last'])
@@ -203,19 +218,89 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Purchases from suppliers, entered in the admin panel. Submitted ones
+    // are final: a wrong one is deleted and entered again.
+    match /purchases/{purchaseId} {
+      allow read, delete: if isAdmin();
+      allow create: if isAdmin() && validPurchase(purchaseId, request.resource.data);
+      allow update: if false;
+    }
+
+    function validPurchase(id, p) {
+      return p.keys().hasOnly(['seq', 'supplier', 'reference', 'date', 'items',
+          'lines', 'total', 'notes', 'verified', 'createdBy', 'createdAt'])
+        && p.seq is int
+        && id == 'PUR_' + pad6(p.seq)
+        && getAfter(counterPath('PUR')).data.last == p.seq
+        && p.supplier is string && p.supplier.size() > 0
+        && p.date is timestamp
+        && p.items is list && p.items.size() <= 100
+        && p.lines is list && p.lines.size() <= 50
+        && p.items.size() + p.lines.size() > 0
+        && p.total is number && p.total > 0
+        && p.verified == true
+        && p.createdAt == request.time;
+    }
+
     match /orders/{orderId} {
       allow read: if signedIn()
         && (resource.data.uid == request.auth.uid || isAdmin());
 
       allow create: if signedIn() && validNewOrder(orderId, request.resource.data);
 
-      // Fulfilment updates come from the admin panel only.
+      // The admin panel places orders on behalf of customers.
+      allow create: if isAdmin() && validAdminOrder(orderId, request.resource.data);
+
+      // Fulfilment updates come from the admin panel only. Discounts may
+      // change only while the order is open and unpaid, and the total must
+      // follow them.
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'paymentStatus', 'history', 'internalNote',
-                      'stockDeducted', 'updatedAt']);
+                      'stockDeducted', 'updatedAt', 'lineDiscounts',
+                      'orderDiscount', 'discountTotal', 'total'])
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['lineDiscounts', 'orderDiscount', 'discountTotal', 'total'])
+            || validDiscounts(resource.data, request.resource.data));
 
       allow delete: if false;
+    }
+
+    function validDiscounts(before, o) {
+      return before.paymentStatus == 'pending'
+        && before.status in ['placed', 'qualityCheck', 'packed', 'outForDelivery']
+        && o.paymentStatus == 'pending'
+        && o.lineDiscounts is map && o.lineDiscounts.size() <= o.lines.size()
+        && (o.orderDiscount == null || o.orderDiscount is map)
+        && o.discountTotal is number
+        && o.discountTotal >= 0
+        && o.discountTotal <= o.subtotal
+        && o.total == o.subtotal - o.discountTotal + o.shipping;
+    }
+
+    // Like a store order, but for the customer [o.uid] and numbered in
+    // their series.
+    function validAdminOrder(orderId, o) {
+      let role = get(/databases/$(database)/documents/users/$(o.uid)).data.role;
+      let series = role == 'business' ? 'POB' : 'POU';
+      let delivery = get(/databases/$(database)/documents/settings/delivery).data;
+      return role in ['customer', 'business']
+        && o.createdBy == 'admin'
+        && o.series == series
+        && o.seq is int
+        && orderId == series + '_' + pad6(o.seq)
+        && getAfter(counterPath(series)).data.last == o.seq
+        && o.status == 'placed'
+        && o.paymentStatus == 'pending'
+        && o.createdAt == request.time
+        && o.lines is list && o.lines.size() > 0
+        && o.subtotal is number && o.subtotal > 0
+        && o.deliveryFee == delivery.fee
+        && o.freeDeliveryAbove == delivery.freeAbove
+        // Business accounts (POB) never pay delivery.
+        && o.shipping == (series == 'POB' || o.subtotal >= delivery.freeAbove
+                            ? 0 : delivery.fee)
+        && o.total == o.subtotal + o.shipping;
     }
 
     function validNewOrder(orderId, o) {
@@ -234,7 +319,9 @@ service cloud.firestore {
         // Delivery charge must follow the current settings; no taxes.
         && o.deliveryFee == delivery.fee
         && o.freeDeliveryAbove == delivery.freeAbove
-        && o.shipping == (o.subtotal >= delivery.freeAbove ? 0 : delivery.fee)
+        // Business accounts (POB) never pay delivery.
+        && o.shipping == (series == 'POB' || o.subtotal >= delivery.freeAbove
+                            ? 0 : delivery.fee)
         && o.total == o.subtotal + o.shipping;
     }
 
