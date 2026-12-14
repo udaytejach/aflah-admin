@@ -2,6 +2,17 @@ rules_version = '2';
 
 // Shared by the store website (customers, business owners) and the admin
 // panel. Deploy from this repo: firebase deploy --only firestore:rules
+//
+// Who may do what:
+//   - Everyone (signed in or not): read the catalog, promotions, delivery
+//     charges and approved reviews; ask for a back-in-stock email.
+//   - A signed-in customer or business owner: their own profile (name and
+//     phone only), addresses, cart and wishlist, and orders; one review per
+//     product. Nobody can read another person's data.
+//   - An admin: everything the admin panel does. Admin means the custom
+//     claim admin == true on the ID token, set only with the Admin SDK
+//     (tool/admin_claims). A users/{uid} profile cannot make anyone admin.
+//   - Anything not matched below is denied.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -9,10 +20,7 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      let path = /databases/$(database)/documents/users/$(request.auth.uid);
-      return signedIn() && exists(path)
-        && get(path).data.role == 'admin'
-        && get(path).data.active != false;
+      return signedIn() && request.auth.token.admin == true;
     }
 
     function validProfile(d) {
@@ -165,9 +173,12 @@ service cloud.firestore {
     // owners. counters/{series}.last is the last number used; an order and
     // its counter step are written together in one transaction.
 
+    function myProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
     function mySeries() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid))
-        .data.role == 'business' ? 'POB' : 'POU';
+      return myProfile().role == 'business' ? 'POB' : 'POU';
     }
 
     function pad6(n) {
@@ -355,7 +366,7 @@ service cloud.firestore {
 
     function validDiscounts(before, o) {
       return before.paymentStatus == 'pending'
-        && before.status in ['placed', 'qualityCheck', 'packed', 'outForDelivery']
+        && before.status in ['placed', 'packed', 'outForDelivery']
         && o.paymentStatus == 'pending'
         && o.get('settlements', []).size() == 0
         && o.lineDiscounts is map && o.lineDiscounts.size() <= o.lines.size()
@@ -398,6 +409,8 @@ service cloud.firestore {
       let series = mySeries();
       let delivery = get(/databases/$(database)/documents/settings/delivery).data;
       return o.uid == request.auth.uid
+        // A disabled account cannot order.
+        && myProfile().get('active', true) != false
         // Customers pay now; credit, discounts and settlements come only
         // from the admin.
         && o.paymentMethod in ['Cash on Delivery', 'Card on Delivery']

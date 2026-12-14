@@ -51,3 +51,20 @@ Screens never touch data directly. They go through `CatalogRepository` and `Orde
 3. Replace `AuthStore` with Firebase Auth, with admin users checked by custom claim.
 4. Upload product images to Firebase Storage instead of pasting image URLs.
 5. The storefront then reads the same collections, so admin changes appear in the store immediately.
+
+## Admin access
+
+Only accounts with the custom claim `admin: true` can sign in to the panel. The Firestore rules (`firestore.rules`) and Storage rules (`storage.rules`) check the same claim. A `users/{uid}` profile cannot make anyone an admin. Customers can read the catalog, and can read and write only their own profile, addresses, cart and orders.
+
+The claim is set with the Firebase Admin SDK, never from an app:
+
+```bash
+cd tool/admin_claims
+gcloud auth application-default login   # once, with an account on the aflahecom project
+npm install
+node admin_claims.js grant  someone@example.com   # they then sign in again
+node admin_claims.js revoke someone@example.com   # also signs them out
+node admin_claims.js list
+```
+
+Grant the claim before you deploy rules that require it, or the current admins lose access.

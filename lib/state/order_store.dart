@@ -88,9 +88,9 @@ class OrderStore extends ChangeNotifier {
           _loading = false;
           _error = switch (e) {
             FirebaseException(code: 'permission-denied') =>
-              'This account may not read orders. Check that its users/{uid} '
-                  "profile has role 'admin' and the latest Firestore rules "
-                  'are deployed.',
+              'This account may not read orders. Check that it has the '
+                  'admin claim (tool/admin_claims) and the latest Firestore '
+                  'rules are deployed.',
             _ => 'Could not load orders ($e).',
           };
           notifyListeners();

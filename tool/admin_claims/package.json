@@ -1,0 +1,15 @@
+{
+  "name": "aflah-admin-claims",
+  "private": true,
+  "description": "Grant or revoke the admin custom claim with the Firebase Admin SDK.",
+  "type": "module",
+  "main": "admin_claims.js",
+  "scripts": {
+    "grant": "node admin_claims.js grant",
+    "revoke": "node admin_claims.js revoke",
+    "list": "node admin_claims.js list"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

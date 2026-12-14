@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
@@ -25,36 +24,41 @@ abstract class AuthBackend {
   Future<void> signOut();
 }
 
-/// Firebase login, limited to accounts whose `users/{uid}` profile has
-/// role `admin`. Customers and business owners share this Firebase project,
-/// so a valid password alone is not enough.
+/// Firebase login, limited to accounts that carry the `admin: true` custom
+/// claim. Customers and business owners share this Firebase project, so a
+/// valid password alone is not enough. The claim is set only with the
+/// Admin SDK (tool/admin_claims), never from an app, and the Firestore and
+/// Storage rules check the same claim.
 class FirebaseAuthBackend implements AuthBackend {
-  FirebaseAuthBackend([FirebaseAuth? auth, FirebaseFirestore? db])
-    : _auth = auth ?? FirebaseAuth.instance,
-      _db = db ?? FirebaseFirestore.instance;
+  FirebaseAuthBackend([FirebaseAuth? auth])
+    : _auth = auth ?? FirebaseAuth.instance;
   final FirebaseAuth _auth;
-  final FirebaseFirestore _db;
 
   static const notAdmin = 'This account does not have admin access.';
 
-  /// Signs out a restored session that isn't an active admin. Call once at
+  /// Signs out a restored session that isn't an admin. Call once at
   /// startup, before building the [AuthStore].
   Future<void> dropNonAdminSession() async {
     final u = _auth.currentUser;
     if (u != null && await _adminProblem(u) != null) await _auth.signOut();
   }
 
-  /// Why [u] may not use the admin panel, or null if they may.
+  /// Why [u] may not use the admin panel, or null if they may. The token is
+  /// refreshed, so a claim granted or revoked since the last sign-in counts.
   Future<String?> _adminProblem(User u) async {
     try {
-      final d = (await _db.collection('users').doc(u.uid).get()).data();
-      if (d == null || d['role'] != 'admin') return notAdmin;
-      if (d['active'] == false) return 'This account has been disabled.';
-      return null;
-    } on FirebaseException {
-      return notAdmin;
+      final token = await u.getIdTokenResult(true);
+      return isAdminClaims(token.claims) ? null : notAdmin;
+    } on FirebaseAuthException catch (e) {
+      return e.code == 'user-disabled'
+          ? 'This account has been disabled.'
+          : notAdmin;
     }
   }
+
+  /// True only for the exact claim `admin: true`.
+  static bool isAdminClaims(Map<String, dynamic>? claims) =>
+      claims?['admin'] == true;
 
   static AuthUser? _map(User? u) => u == null
       ? null
