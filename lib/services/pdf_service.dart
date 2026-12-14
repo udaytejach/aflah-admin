@@ -6,6 +6,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../data/company.dart';
 import '../models/order.dart';
+import '../models/purchase.dart';
 import '../state/sales_report.dart';
 import '../theme/app_theme.dart';
 import 'export_table.dart';
@@ -188,12 +189,53 @@ class PdfService {
     ];
   }
 
-  /// One or more tables as a branded report.
+  static pw.Widget _summaryTiles(List<SummaryTile> tiles) => pw.Row(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      for (final (i, t) in tiles.indexed) ...[
+        if (i > 0) pw.SizedBox(width: 8),
+        pw.Expanded(
+          child: pw.Container(
+            padding: const pw.EdgeInsets.all(10),
+            decoration: pw.BoxDecoration(
+              color: _zebra,
+              border: pw.Border.all(color: _line),
+              borderRadius: pw.BorderRadius.circular(6),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(_s(t.label), style: _t(8, color: _grey)),
+                pw.SizedBox(height: 3),
+                pw.Text(
+                  _s(t.value),
+                  style: _t(
+                    13,
+                    bold: true,
+                    color: t.color == null ? null : PdfColor.fromHex(t.color!),
+                  ),
+                ),
+                if (t.note.isNotEmpty) ...[
+                  pw.SizedBox(height: 2),
+                  pw.Text(_s(t.note), style: _t(7.5, color: _grey)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    ],
+  );
+
+  /// One or more tables as a branded report. [summary] boxes go above the
+  /// tables, and [closing] lines (label, amount) in a box after them.
   static Future<Uint8List> tables(
     List<ExportTable> tables, {
     required String title,
     String subtitle = '',
     bool? landscape,
+    List<SummaryTile> summary = const [],
+    List<(String, String)> closing = const [],
   }) async {
     final logo = await _loadLogo();
     final generated = DateTime.now();
@@ -211,10 +253,32 @@ class PdfService {
             : pw.SizedBox(),
         footer: (ctx) => _footer(ctx, generated),
         build: (ctx) => [
+          if (summary.isNotEmpty) ...[
+            _summaryTiles(summary),
+            pw.SizedBox(height: 16),
+          ],
           for (final t in tables) ...[
             ..._table(t, showTitle: tables.length > 1),
             pw.SizedBox(height: 16),
           ],
+          if (closing.isNotEmpty)
+            pw.Align(
+              alignment: pw.Alignment.centerRight,
+              child: pw.Container(
+                width: 260,
+                padding: const pw.EdgeInsets.all(10),
+                decoration: pw.BoxDecoration(
+                  color: _maroonSoft,
+                  borderRadius: pw.BorderRadius.circular(6),
+                ),
+                child: pw.Column(
+                  children: [
+                    for (final (i, (k, v)) in closing.indexed)
+                      _kv(k, v, bold: i == closing.length - 1, size: 10),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -247,7 +311,7 @@ class PdfService {
     pw.MemoryImage? logo, {
     bool packingSlip = false,
   }) {
-    final cancelled = o.status == OrderStatus.cancelled;
+    final cancelled = o.status.isVoid;
     final lineDisc = o.lineDiscountTotal > 0;
     pw.Widget block(String title, List<String> lines) => pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -371,7 +435,7 @@ class PdfService {
                       o.lineDiscounts[i] == null
                           ? '-'
                           : '-${qar(o.lineDiscountAmount(i))}'
-                                '${o.lineDiscounts[i]!.isPercent ? ' (${o.lineDiscounts[i]!.label})' : ''}',
+                                '${o.lineDiscounts[i]!.isPercent || o.lineDiscounts[i]!.perUnit ? ' (${o.lineDiscounts[i]!.label})' : ''}',
                     qar(o.lineNet(i)),
                   ],
         ],
@@ -435,6 +499,20 @@ class PdfService {
                   ),
                   pw.Divider(color: _line),
                   _kv('Total (QAR)', qar(o.total), bold: true, size: 12),
+                  if (o.hasReturns) ...[
+                    _kv(
+                      'Returned items (${o.returnedUnits})',
+                      '-${qar(o.returnedValue)}',
+                    ),
+                    _kv(
+                      'Total after returns',
+                      qar(o.netTotal),
+                      bold: true,
+                      size: 12,
+                    ),
+                    if (o.refunded > 0)
+                      _kv('Refunded to customer', qar(o.refunded)),
+                  ],
                   if (o.hasDiscount)
                     _kv(
                       'Total discount',
@@ -447,23 +525,32 @@ class PdfService {
                       'Payment terms',
                       'Credit ${o.credit!.describe(formatShortDate)}',
                     ),
-                    if (o.creditDue case final due?)
-                      _kv('Credit date', formatShortDate(due)),
-                    if (o.paid > 0) _kv('Received', '-${qar(o.paid)}'),
-                    _kv('Balance due', qar(o.balance), bold: true),
+                    for (final s in o.settlements)
+                      _kv(
+                        paymentLabel(s, formatShortDate),
+                        '-${qar(s.amount)}',
+                      ),
+                    _kv(
+                      o.balance > 0 ? 'Balance on credit' : 'Balance',
+                      qar(o.balance),
+                      bold: true,
+                    ),
+                    if (o.balance > 0)
+                      if (o.creditDue case final due?)
+                        _kv('Due by', formatShortDate(due), bold: true),
                   ],
                   pw.SizedBox(height: 4),
                   pw.Align(
                     alignment: pw.Alignment.centerRight,
                     child: pw.Text(
                       cancelled
-                          ? 'This order was cancelled. No amount is due.'
+                          ? (o.status == OrderStatus.returned
+                                ? 'This order was returned. No amount is due.'
+                                : 'This order was cancelled. No amount is due.')
                           : o.paymentStatus == PaymentStatus.paid
                           ? 'Paid in full - thank you.'
                           : o.isCredit
-                          ? (o.creditDue == null
-                                ? 'Payable ${o.credit!.days} days after delivery.'
-                                : 'Payable by ${formatShortDate(o.creditDue!)}.')
+                          ? creditNote(o, formatShortDate)
                           : 'Amount due on delivery.',
                       style: _t(8.5, color: _grey),
                     ),
@@ -510,6 +597,286 @@ class PdfService {
         ),
       );
     }
+    return doc.save();
+  }
+
+  // ------------------------------------------------------------ Receipt ---
+
+  /// A receipt for one payment on [o]: who paid, how much, how, against
+  /// which invoice, and what is still owed on credit.
+  static Future<Uint8List> receipt(Order o, PaymentReceipt r) async {
+    final logo = await _loadLogo();
+    final doc = _doc();
+    final payer = o.customer.isBusiness && o.customer.businessName.isNotEmpty
+        ? o.customer.businessName
+        : o.customer.name;
+    pw.Widget kv(String k, String v, {bool bold = false}) => pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 4),
+      child: pw.Row(
+        children: [
+          pw.SizedBox(
+            width: 170,
+            child: pw.Text(_s(k), style: _t(10, color: _grey)),
+          ),
+          pw.Expanded(
+            child: pw.Text(_s(v), style: _t(bold ? 11 : 10, bold: bold)),
+          ),
+        ],
+      ),
+    );
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat.a5.landscape,
+        margin: const pw.EdgeInsets.all(28),
+        build: (ctx) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Row(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                if (logo != null) pw.Image(logo, height: 46),
+                pw.SizedBox(width: 12),
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(Company.name, style: _t(10.5, bold: true)),
+                      pw.Text(
+                        Company.addressLine,
+                        style: _t(8.5, color: _grey),
+                      ),
+                      pw.Text(
+                        '${Company.email}  |  Tel ${Company.phone}',
+                        style: _t(8.5, color: _grey),
+                      ),
+                    ],
+                  ),
+                ),
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text(
+                      'PAYMENT RECEIPT',
+                      style: _t(16, bold: true, color: _maroon),
+                    ),
+                    pw.Text(_s(r.number), style: _t(10, bold: true)),
+                    pw.Text(
+                      _s('Date: ${formatShortDate(r.at)}'),
+                      style: _t(9, color: _grey),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 14),
+            pw.Container(
+              width: double.infinity,
+              padding: const pw.EdgeInsets.all(12),
+              decoration: pw.BoxDecoration(
+                color: _maroonSoft,
+                borderRadius: pw.BorderRadius.circular(6),
+              ),
+              child: pw.Text(
+                _s(
+                  'Received with thanks from $payer the sum of '
+                  '${qar(r.amount)} by ${r.mode}'
+                  '${r.atDelivery ? ' at delivery' : ''}.',
+                ),
+                style: _t(11, bold: true),
+              ),
+            ),
+            pw.SizedBox(height: 10),
+            kv('Against invoice', '${o.invoiceNo} (order ${o.id})'),
+            kv('Invoice total', qar(o.netTotal)),
+            if (r.reference.isNotEmpty) kv('Reference', r.reference),
+            if (r.lumpSum > 0)
+              kv('Part of', '${qar(r.lumpSum)} paid on several orders'),
+            kv('Paid to date', qar(r.paidToDate)),
+            kv(
+              r.balanceAfter > 0 ? 'Balance on credit' : 'Balance',
+              r.balanceAfter > 0 ? qar(r.balanceAfter) : 'Nothing left to pay',
+              bold: true,
+            ),
+            if (r.balanceAfter > 0 && r.dueBy != null)
+              kv('Due by', formatShortDate(r.dueBy!), bold: true),
+            pw.Spacer(),
+            pw.Divider(color: _line),
+            pw.Text(
+              'This receipt confirms money received. It is not a tax invoice.',
+              style: _t(8, color: _grey),
+            ),
+          ],
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  // ------------------------------------------------------ Purchase order ---
+
+  /// A purchase as a document: supplier, references, the products bought
+  /// with their batches, other costs and the verified total.
+  static Future<Uint8List> purchaseOrder(
+    Purchase p, {
+    required String Function(String warehouseId) warehouseName,
+  }) async {
+    final logo = await _loadLogo();
+    final doc = _doc();
+    pw.Widget block(String title, List<String> lines) => pw.Column(
+      crossAxisAlignment: pw.CrossAxisAlignment.start,
+      children: [
+        pw.Text(
+          _s(title.toUpperCase()),
+          style: _t(8, bold: true, color: _maroon),
+        ),
+        pw.SizedBox(height: 4),
+        for (final l in lines) pw.Text(_s(l), style: _t(9.5)),
+      ],
+    );
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(36),
+        footer: (ctx) => _footer(ctx, DateTime.now()),
+        build: (ctx) => [
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              if (logo != null) pw.Image(logo, height: 48),
+              if (logo != null) pw.SizedBox(width: 12),
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(Company.name, style: _t(10, bold: true)),
+                    pw.Text(
+                      _s(Company.addressLine),
+                      style: _t(8.5, color: _grey),
+                    ),
+                    pw.Text(
+                      _s('${Company.email} | Tel ${Company.phone}'),
+                      style: _t(8.5, color: _grey),
+                    ),
+                  ],
+                ),
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text(
+                    'PURCHASE ORDER',
+                    style: _t(18, bold: true, color: _maroon),
+                  ),
+                  pw.Text(p.id, style: _t(11, bold: true)),
+                  pw.Text(
+                    _s('Date: ${formatShortDate(p.date)}'),
+                    style: _t(9, color: _grey),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          pw.Divider(color: _maroon, thickness: 1.2),
+          pw.SizedBox(height: 6),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(child: block('Supplier', [p.supplier])),
+              pw.Expanded(
+                child: block('References', [
+                  'Supplier invoice: ${p.reference.isEmpty ? '-' : p.reference}',
+                  'Delivery note: ${p.deliveryNote.isEmpty ? '-' : p.deliveryNote}',
+                ]),
+              ),
+              pw.Expanded(
+                child: block('Received by', [
+                  p.createdBy.isEmpty ? '-' : p.createdBy,
+                  if (p.createdAt != null) formatDateTime(p.createdAt!),
+                ]),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 14),
+          if (p.items.isNotEmpty)
+            pw.TableHelper.fromTextArray(
+              headers: const [
+                '#',
+                'Product',
+                'Size',
+                'Batch',
+                'Expiry',
+                'Warehouse',
+                'Qty',
+                'Unit cost',
+                'Amount',
+              ],
+              data: [
+                for (final (i, it) in p.items.indexed)
+                  [
+                    '${i + 1}',
+                    _s(it.name),
+                    _s(it.variant),
+                    _s(it.batchNumber.isEmpty ? '-' : it.batchNumber),
+                    it.expiry == null ? '-' : _s(formatShortDate(it.expiry!)),
+                    _s(
+                      it.warehouseId.isEmpty
+                          ? '-'
+                          : warehouseName(it.warehouseId),
+                    ),
+                    '${it.quantity}',
+                    _s(qar(it.unitCost)),
+                    _s(qar(it.amount)),
+                  ],
+              ],
+              headerStyle: _t(8.5, bold: true, color: PdfColors.white),
+              headerDecoration: pw.BoxDecoration(color: _maroon),
+              cellStyle: _t(8.5),
+              oddRowDecoration: pw.BoxDecoration(color: _zebra),
+              cellAlignments: {
+                0: pw.Alignment.centerLeft,
+                6: pw.Alignment.centerRight,
+                7: pw.Alignment.centerRight,
+                8: pw.Alignment.centerRight,
+              },
+              columnWidths: {
+                0: const pw.FixedColumnWidth(18),
+                1: const pw.FlexColumnWidth(2.6),
+                2: const pw.FlexColumnWidth(1),
+                3: const pw.FlexColumnWidth(1.1),
+                4: const pw.FlexColumnWidth(1.1),
+                5: const pw.FlexColumnWidth(1.3),
+                6: const pw.FlexColumnWidth(0.6),
+                7: const pw.FlexColumnWidth(1.1),
+                8: const pw.FlexColumnWidth(1.2),
+              },
+              border: pw.TableBorder(
+                horizontalInside: pw.BorderSide(color: _line, width: 0.5),
+              ),
+            ),
+          pw.SizedBox(height: 12),
+          pw.Row(
+            children: [
+              pw.Spacer(),
+              pw.SizedBox(
+                width: 230,
+                child: pw.Column(
+                  children: [
+                    _kv('Products', qar(itemsTotal(p.items))),
+                    for (final l in p.lines) _kv(l.label, qar(l.amount)),
+                    pw.Divider(color: _line),
+                    _kv('Total (verified)', qar(p.total), bold: true, size: 11),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (p.notes.isNotEmpty) ...[
+            pw.SizedBox(height: 14),
+            block('Notes', [p.notes]),
+          ],
+        ],
+      ),
+    );
     return doc.save();
   }
 

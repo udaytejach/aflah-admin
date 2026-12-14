@@ -184,6 +184,7 @@ class OutstandingScreen extends StatelessWidget {
                   flex: 1.2,
                   alignEnd: true,
                 ),
+                TableCol('', (a) => _PayButton(a), width: 176, alignEnd: true),
               ],
               mobileCard: (a) => Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -204,6 +205,7 @@ class OutstandingScreen extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       CreditDueChip(order: a.orders.first, now: now),
+                      _PayButton(a),
                       Text(
                         '${a.orders.length} order'
                         '${a.orders.length == 1 ? '' : 's'}'
@@ -241,5 +243,20 @@ class _AccountCell extends StatelessWidget {
         style: AppText.sans(12.5, color: AppColors.textSecondary),
       ),
     ],
+  );
+}
+
+/// Records one payment across the account's outstanding orders.
+class _PayButton extends StatelessWidget {
+  const _PayButton(this.a);
+  final AccountBalance a;
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+    onPressed: () =>
+        showAccountPaymentDialog(context, account: a.key, name: a.displayName),
+    icon: const Icon(LucideIcons.handCoins, size: 15),
+    label: const Text('Record payment'),
   );
 }

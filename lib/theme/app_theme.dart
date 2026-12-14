@@ -178,7 +178,17 @@ class AppTheme {
         backgroundColor: AppColors.surface,
         selectedColor: AppColors.primary,
         side: const BorderSide(color: AppColors.border),
-        labelStyle: AppText.sans(13, weight: FontWeight.w600),
+        // White on the dark selected fill, dark otherwise.
+        labelStyle: AppText.sans(13, weight: FontWeight.w600).copyWith(
+          color: WidgetStateColor.resolveWith(
+            (s) =>
+                s.contains(WidgetState.selected) &&
+                    !s.contains(WidgetState.disabled)
+                ? Colors.white
+                : AppColors.textPrimary,
+          ),
+        ),
+        checkmarkColor: Colors.white,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
       ),
       snackBarTheme: SnackBarThemeData(

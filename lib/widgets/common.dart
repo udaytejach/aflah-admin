@@ -381,6 +381,8 @@ class NetThumb extends StatelessWidget {
             ? fallback
             : Image.network(
                 url,
+                // Shown as a plain <img> when the host does not allow CORS.
+                webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => fallback,
                 loadingBuilder: (c, child, p) => p == null ? child : fallback,

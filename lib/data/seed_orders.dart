@@ -343,7 +343,7 @@ List<Order> seedOrders(List<Product> products) {
       status = [
         OrderStatus.placed,
         OrderStatus.placed,
-        OrderStatus.qualityCheck,
+        OrderStatus.placed,
         OrderStatus.packed,
       ][r.nextInt(4)];
     }

@@ -22,12 +22,14 @@ class DiscountRemoved extends DiscountChoice {
 }
 
 /// Asks for a discount on [base] (QAR), as a percentage or an amount.
+/// For an order line give [units]: an amount then comes off each unit.
 /// Null when cancelled.
 Future<DiscountChoice?> showDiscountDialog(
   BuildContext context, {
   required String title,
   required String subtitle,
   required double base,
+  int? units,
   Discount? current,
 }) => showDialog<DiscountChoice>(
   context: context,
@@ -35,6 +37,7 @@ Future<DiscountChoice?> showDiscountDialog(
     title: title,
     subtitle: subtitle,
     base: base,
+    units: units,
     current: current,
   ),
 );
@@ -44,12 +47,16 @@ class _DiscountDialog extends StatefulWidget {
     required this.title,
     required this.subtitle,
     required this.base,
+    this.units,
     this.current,
   });
 
   final String title;
   final String subtitle;
   final double base;
+
+  /// Set for an order line: amounts are per unit.
+  final int? units;
   final Discount? current;
 
   @override
@@ -74,13 +81,22 @@ class _DiscountDialogState extends State<_DiscountDialog> {
 
   double? get _parsed => double.tryParse(_value.text.trim());
 
+  bool get _perUnit => widget.units != null && _type == DiscountType.amount;
+
+  /// The most an amount may be: one unit's price on a line, else the base.
+  double get _maxAmount => widget.units != null
+      ? roundQar(widget.base / widget.units!)
+      : widget.base;
+
   String? get _error {
     final v = _parsed;
     if (_value.text.trim().isEmpty) return null;
     if (v == null || v <= 0) return 'Enter a number above 0';
     if (_type == DiscountType.percent && v > 100) return 'At most 100%';
-    if (_type == DiscountType.amount && v > widget.base) {
-      return 'At most ${qar(widget.base)}';
+    if (_type == DiscountType.amount && v > _maxAmount) {
+      return _perUnit
+          ? 'At most ${qar(_maxAmount)}, the price of one'
+          : 'At most ${qar(_maxAmount)}';
     }
     return null;
   }
@@ -88,13 +104,13 @@ class _DiscountDialogState extends State<_DiscountDialog> {
   Discount? get _discount {
     final v = _parsed;
     if (v == null || _error != null || v <= 0) return null;
-    return Discount(_type, v);
+    return Discount(_type, v, perUnit: _perUnit);
   }
 
   @override
   Widget build(BuildContext context) {
     final d = _discount;
-    final off = d?.amountOn(widget.base) ?? 0;
+    final off = d?.amountOn(widget.base, units: widget.units ?? 1) ?? 0;
     Widget row(String l, String v, {bool bold = false, Color? color}) =>
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
@@ -162,7 +178,12 @@ class _DiscountDialogState extends State<_DiscountDialog> {
               decoration: InputDecoration(
                 labelText: _type == DiscountType.percent
                     ? 'Discount (%)'
+                    : _perUnit
+                    ? 'Discount per item (QAR)'
                     : 'Discount (QAR)',
+                helperText: _perUnit
+                    ? 'Taken off each of the ${widget.units} items'
+                    : null,
                 suffixText: _type == DiscountType.percent ? '%' : 'QAR',
                 errorText: _error,
               ),
@@ -183,7 +204,11 @@ class _DiscountDialogState extends State<_DiscountDialog> {
                 children: [
                   row('Amount before discount', qar(widget.base)),
                   row(
-                    d == null ? 'Discount' : 'Discount (${d.label})',
+                    d == null
+                        ? 'Discount'
+                        : d.perUnit
+                        ? 'Discount (${d.label} × ${widget.units})'
+                        : 'Discount (${d.label})',
                     off == 0 ? '—' : '-${qar(off)}',
                     color: off == 0 ? null : savingsGreen,
                   ),
@@ -248,17 +273,23 @@ class OrderTotals extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
         children: [
-          Flexible(
-            child: Text(
-              l,
-              style: AppText.sans(
-                bold ? 15 : 13.5,
-                weight: bold ? FontWeight.w800 : FontWeight.w400,
-              ),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    l,
+                    style: AppText.sans(
+                      bold ? 15 : 13.5,
+                      weight: bold ? FontWeight.w800 : FontWeight.w400,
+                    ),
+                  ),
+                ),
+                ?action,
+              ],
             ),
           ),
-          ?action,
-          const Spacer(),
+          const SizedBox(width: 12),
           Text(
             v,
             style: AppText.sans(
@@ -321,13 +352,33 @@ class OrderTotals extends StatelessWidget {
         row(o.deliveryMethod, o.shipping == 0 ? 'FREE' : qar(o.shipping)),
         const Divider(height: 18),
         row('Total', qar(o.total), bold: true),
+        if (o.hasReturns) ...[
+          row(
+            'Returned items (${o.returnedUnits})',
+            '-${qar(o.returnedValue)}',
+            color: AppColors.error,
+          ),
+          row('Total after returns', qar(o.netTotal), bold: true),
+          if (o.refunded > 0)
+            row(
+              'Refunded to customer',
+              qar(o.refunded),
+              color: AppColors.error,
+            ),
+        ],
         if (showPayment && o.isCredit) ...[
           const SizedBox(height: 6),
           row('Payment terms', 'Credit ${o.credit!.describe(formatShortDate)}'),
-          if (o.creditDue case final due?)
-            row('Credit date', formatShortDate(due)),
-          if (o.paid > 0) row('Received', '-${qar(o.paid)}'),
-          row('Balance due', qar(o.balance), bold: true),
+          for (final s in o.settlements)
+            row(paymentLabel(s, formatShortDate), '-${qar(s.amount)}'),
+          row(
+            o.balance > 0 ? 'Balance on credit' : 'Balance',
+            qar(o.balance),
+            bold: true,
+          ),
+          if (o.balance > 0)
+            if (o.creditDue case final due?)
+              row('Due by', formatShortDate(due), bold: true),
         ],
         if (o.hasDiscount) ...[
           const SizedBox(height: 8),

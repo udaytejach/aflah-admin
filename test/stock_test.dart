@@ -53,7 +53,7 @@ void main() {
 
   test('saving follows the status: deducted from packed on', () async {
     final o = Order.fromMap('POU_000001', {
-      'status': 'qualityCheck',
+      'status': 'placed',
       'lines': [
         {'productId': 'p1', 'sku': 'D-500', 'quantity': 2},
       ],

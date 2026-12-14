@@ -1,0 +1,24 @@
+rules_version = '2';
+
+// Product, category and promotion images uploaded from the admin panel.
+// Everyone may view them (the store is public); only an active admin may
+// upload, replace or delete, and only images of 10 MB or less.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isAdmin() {
+      let path = /databases/(default)/documents/users/$(request.auth.uid);
+      return request.auth != null
+        && firestore.exists(path)
+        && firestore.get(path).data.role == 'admin'
+        && firestore.get(path).data.get('active', true) != false;
+    }
+
+    match /images/{path=**} {
+      allow read: if true;
+      allow create, update: if isAdmin()
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|gif|avif)');
+      allow delete: if isAdmin();
+    }
+  }
+}

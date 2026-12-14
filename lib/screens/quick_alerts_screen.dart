@@ -240,7 +240,7 @@ class _CreditAlertCard extends StatelessWidget {
               ),
               if (o.paid > 0)
                 Text(
-                  'Received ${qar(o.paid)} of ${qar(o.total)}',
+                  'Received ${qar(o.paid)} of ${qar(o.netTotal)}',
                   style: AppText.sans(12.5, color: AppColors.textSecondary),
                 ),
             ],

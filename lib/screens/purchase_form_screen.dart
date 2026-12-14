@@ -10,6 +10,7 @@ import '../state/catalog_store.dart';
 import '../state/order_store.dart';
 import '../state/purchase_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/batch_widgets.dart';
 import '../widgets/common.dart';
 
 const _green = Color(0xFF15803D);
@@ -23,6 +24,9 @@ class _Item {
   String? variant;
   final quantity = TextEditingController();
   final cost = TextEditingController();
+  final batch = TextEditingController();
+  DateTime? expiry;
+  String warehouseId = '';
   final key = UniqueKey();
 
   int? get qty => int.tryParse(quantity.text.trim());
@@ -39,6 +43,7 @@ class _Item {
   void dispose() {
     quantity.dispose();
     cost.dispose();
+    batch.dispose();
   }
 }
 
@@ -74,6 +79,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _supplier = TextEditingController();
   final _reference = TextEditingController();
+  final _deliveryNote = TextEditingController();
   final _notes = TextEditingController();
   final _invoiceTotal = TextEditingController();
 
@@ -91,7 +97,13 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
 
   @override
   void dispose() {
-    for (final c in [_supplier, _reference, _notes, _invoiceTotal]) {
+    for (final c in [
+      _supplier,
+      _reference,
+      _deliveryNote,
+      _notes,
+      _invoiceTotal,
+    ]) {
       c.dispose();
     }
     for (final i in _items) {
@@ -117,7 +129,10 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => dispose());
 
   void _addItem() => setState(() {
-    _items.add(_Item());
+    // A new row starts in the same warehouse as the last one.
+    _items.add(
+      _Item()..warehouseId = _items.isEmpty ? '' : _items.last.warehouseId,
+    );
     _error = null;
   });
 
@@ -155,9 +170,12 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     for (final i in _items) {
       if (i.product != null &&
           i.variant != null &&
-          !products.add('${i.product!.id}/${i.variant}')) {
-        return '${i.product!.name} (${i.variant}) is listed twice. '
-            'Combine them.';
+          !products.add(
+            '${i.product!.id}/${i.variant}/'
+            '${i.batch.text.trim().toLowerCase()}',
+          )) {
+        return '${i.product!.name} (${i.variant}), batch '
+            '${i.batch.text.trim()}, is listed twice. Combine them.';
       }
     }
     final headers = <String>{};
@@ -186,6 +204,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
     final p = NewPurchase(
       supplier: _supplier.text.trim(),
       reference: _reference.text.trim(),
+      deliveryNote: _deliveryNote.text.trim(),
       date: _date,
       notes: _notes.text.trim(),
       items: [
@@ -197,6 +216,9 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
             sku: i.size?.sku ?? '',
             quantity: i.qty!,
             unitCost: i.unitCost!,
+            batchNumber: i.batch.text.trim(),
+            expiry: i.expiry,
+            warehouseId: i.warehouseId,
           ),
       ],
       lines: [
@@ -325,6 +347,17 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                       ),
                       const SizedBox(height: 12),
                       pair(
+                        TextFormField(
+                          controller: _deliveryNote,
+                          decoration: const InputDecoration(
+                            labelText: 'Delivery note no. (optional)',
+                            prefixIcon: Icon(LucideIcons.truck, size: 18),
+                          ),
+                        ),
+                        const SizedBox.shrink(),
+                      ),
+                      const SizedBox(height: 12),
+                      pair(
                         InkWell(
                           onTap: _pickDate,
                           borderRadius: BorderRadius.circular(10),
@@ -359,9 +392,10 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'Pick each product and size, with the quantity and '
-                        'what one unit cost. The quantities are added to '
-                        'stock when you submit.',
+                        'Pick each product and size, with the quantity, '
+                        'what one unit cost, and the batch no. and expiry '
+                        'date printed on it. The quantities are added to '
+                        'stock under their batch when you submit.',
                         style: AppText.sans(
                           12.5,
                           color: AppColors.textSecondary,
@@ -374,6 +408,7 @@ class _PurchaseFormScreenState extends State<PurchaseFormScreen> {
                           item: i,
                           catalog: catalog,
                           mobile: mobile,
+                          today: _today,
                           onChanged: () => setState(() {}),
                           onRemove: () => _removeItem(i),
                         ),
@@ -572,6 +607,7 @@ class _ItemRow extends StatelessWidget {
     required this.item,
     required this.catalog,
     required this.mobile,
+    required this.today,
     required this.onChanged,
     required this.onRemove,
   });
@@ -579,6 +615,7 @@ class _ItemRow extends StatelessWidget {
   final _Item item;
   final List<Product> catalog;
   final bool mobile;
+  final DateTime today;
   final VoidCallback onChanged;
   final VoidCallback onRemove;
 
@@ -604,6 +641,33 @@ class _ItemRow extends StatelessWidget {
         i.variant = p.variants.length == 1 ? p.variants.first.label : null;
         onChanged();
       },
+      optionsViewBuilder: (context, onSelected, options) => Align(
+        alignment: Alignment.topLeft,
+        child: Material(
+          elevation: 6,
+          borderRadius: BorderRadius.circular(10),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 340, maxWidth: 480),
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              children: [
+                for (final p in options)
+                  ListTile(
+                    dense: true,
+                    leading: NetThumb(p.imageUrl, size: 36),
+                    title: Text(
+                      p.name,
+                      style: AppText.sans(13.5, weight: FontWeight.w600),
+                    ),
+                    subtitle: _Codes(p),
+                    onTap: () => onSelected(p),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
       fieldViewBuilder: (context, controller, focus, onSubmit) => TextFormField(
         controller: controller,
         focusNode: focus,
@@ -655,6 +719,23 @@ class _ItemRow extends StatelessWidget {
       decoration: const InputDecoration(labelText: 'Qty'),
       validator: (v) =>
           (int.tryParse((v ?? '').trim()) ?? 0) < 1 ? 'At least 1' : null,
+    );
+    final batch = BatchNumberField(controller: i.batch, onChanged: onChanged);
+    final expiry = ExpiryField(
+      key: ValueKey('${i.key}-expiry'),
+      today: today,
+      initialValue: i.expiry,
+      onPicked: (d) {
+        i.expiry = d;
+        onChanged();
+      },
+    );
+    final warehouse = WarehouseField(
+      value: i.warehouseId,
+      onChanged: (v) {
+        i.warehouseId = v;
+        onChanged();
+      },
     );
     final sells = i.size?.price;
     final cost = TextFormField(
@@ -719,6 +800,17 @@ class _ItemRow extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Expanded(child: batch),
+                const SizedBox(width: 10),
+                Expanded(child: expiry),
+              ],
+            ),
+            const SizedBox(height: 10),
+            warehouse,
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Expanded(child: cost),
                 total,
               ],
@@ -727,24 +819,83 @@ class _ItemRow extends StatelessWidget {
         ),
       );
     }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
         children: [
-          Expanded(flex: 4, child: product),
-          const SizedBox(width: 10),
-          Expanded(flex: 3, child: size),
-          const SizedBox(width: 10),
-          SizedBox(width: 80, child: qty),
-          const SizedBox(width: 10),
-          Expanded(flex: 2, child: cost),
-          total,
-          remove,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 4, child: product),
+              const SizedBox(width: 10),
+              Expanded(flex: 3, child: size),
+              const SizedBox(width: 10),
+              SizedBox(width: 80, child: qty),
+              remove,
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 3, child: batch),
+              const SizedBox(width: 10),
+              Expanded(flex: 3, child: expiry),
+              const SizedBox(width: 10),
+              Expanded(flex: 3, child: warehouse),
+              const SizedBox(width: 10),
+              Expanded(flex: 3, child: cost),
+              total,
+              const SizedBox(width: 44),
+            ],
+          ),
         ],
       ),
     );
   }
+}
+
+/// A product's codes in the picker: brand, and each size's barcode / SKU.
+class _Codes extends StatelessWidget {
+  const _Codes(this.p);
+  final Product p;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (p.brand.isNotEmpty)
+        Text(p.brand, style: AppText.sans(12, color: AppColors.textSecondary)),
+      for (final v in p.variants)
+        Row(
+          children: [
+            const Icon(
+              LucideIcons.scanBarcode,
+              size: 13,
+              color: AppColors.textSecondary,
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                '${v.sku.isEmpty ? 'No code' : v.sku} · ${v.label}',
+                overflow: TextOverflow.ellipsis,
+                style: AppText.sans(
+                  12,
+                  weight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+    ],
+  );
 }
 
 class _VerifyLine extends StatelessWidget {

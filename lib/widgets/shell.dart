@@ -27,6 +27,7 @@ const _menu = <Object>[
   _NavItem('Dashboard', LucideIcons.layoutDashboard, '/'),
   'Sales',
   _NavItem('Orders', LucideIcons.shoppingBag, '/orders'),
+  _NavItem('Returns', LucideIcons.undo2, '/returns'),
   _NavItem('Invoices', LucideIcons.receipt, '/invoices'),
   _NavItem('Outstanding', LucideIcons.wallet, '/outstanding'),
   _NavItem('Statement of account', LucideIcons.fileText, '/statements'),
@@ -34,6 +35,8 @@ const _menu = <Object>[
   'Catalog',
   _NavItem('Products', LucideIcons.package, '/products'),
   _NavItem('Categories', LucideIcons.layoutGrid, '/categories'),
+  _NavItem('Stock', LucideIcons.boxes, '/stock'),
+  _NavItem('Warehouses', LucideIcons.warehouse, '/warehouses'),
   _NavItem('Quick alerts', LucideIcons.bellRing, '/alerts'),
   _NavItem('Reviews', LucideIcons.messageSquare, '/reviews'),
   'Purchasing & finance',
@@ -41,6 +44,7 @@ const _menu = <Object>[
   _NavItem('Profit & loss', LucideIcons.trendingUp, '/profit'),
   _NavItem('Reports', LucideIcons.chartColumn, '/reports'),
   'Store',
+  _NavItem('Promotions', LucideIcons.images, '/promotions'),
   _NavItem('Settings', LucideIcons.settings, '/settings'),
 ];
 

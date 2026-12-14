@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../models/new_order.dart' show paymentMethods;
 import '../models/order.dart';
+import '../state/credit_report.dart';
 import '../state/order_store.dart';
 import '../theme/app_theme.dart';
 import 'common.dart';
@@ -122,7 +123,13 @@ class PaymentTermsPicker extends StatelessWidget {
                   onSelected: (_) => onChanged(creditMethod, t),
                 ),
               ChoiceChip(
-                avatar: const Icon(LucideIcons.calendar, size: 15),
+                avatar: Icon(
+                  LucideIcons.calendar,
+                  size: 15,
+                  color: credit?.until != null
+                      ? Colors.white
+                      : AppColors.textPrimary,
+                ),
                 label: Text(
                   credit?.until == null
                       ? 'Choose date'
@@ -147,13 +154,20 @@ class PaymentTermsPicker extends StatelessWidget {
 }
 
 /// Changes an order between pay now and credit.
-Future<void> showPaymentTermsDialog(BuildContext context, Order o) async {
-  var method = o.isCredit
+/// Changes how [o] is paid. With [startOnCredit] the dialog opens on
+/// credit, for a pay-now order about to be delivered on credit.
+Future<void> showPaymentTermsDialog(
+  BuildContext context,
+  Order o, {
+  bool startOnCredit = false,
+}) async {
+  var method = o.isCredit || startOnCredit
       ? creditMethod
       : (paymentMethods.contains(o.paymentMethod)
             ? o.paymentMethod
             : paymentMethods.first);
-  CreditTerms? credit = o.credit;
+  CreditTerms? credit =
+      o.credit ?? (startOnCredit ? CreditTerms.presets.first : null);
   final ok = await showDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
@@ -277,7 +291,7 @@ class _SettlementDialogState extends State<_SettlementDialog> {
             children: [
               Text(
                 '${o.id} · ${o.customer.name}\n'
-                'Total ${qar(o.total)} · paid ${qar(o.paid)} · '
+                'Total ${qar(o.netTotal)} · paid ${qar(o.paid)} · '
                 'due ${qar(o.balance)}',
                 style: AppText.sans(13, color: AppColors.textSecondary),
               ),
@@ -396,6 +410,328 @@ class _SettlementDialogState extends State<_SettlementDialog> {
   }
 }
 
+/// Records one payment from an account that covers several of its credit
+/// orders, paying the earliest credit date first. [account] is the
+/// account's [accountKey]; [name] is shown in the title.
+Future<void> showAccountPaymentDialog(
+  BuildContext context, {
+  required String account,
+  required String name,
+}) => showDialog<void>(
+  context: context,
+  builder: (_) => _AccountPaymentDialog(account: account, name: name),
+);
+
+class _AccountPaymentDialog extends StatefulWidget {
+  const _AccountPaymentDialog({required this.account, required this.name});
+  final String account;
+  final String name;
+
+  @override
+  State<_AccountPaymentDialog> createState() => _AccountPaymentDialogState();
+}
+
+class _AccountPaymentDialogState extends State<_AccountPaymentDialog> {
+  late final List<Order> _owing = creditAlerts(
+    context.read<OrderStore>().orders.where(
+      (o) => accountKey(o) == widget.account,
+    ),
+  );
+  late final double _owed = roundQar(
+    _owing.fold<double>(0, (s, o) => s + o.outstanding),
+  );
+  late final _amount = TextEditingController(text: _owed.toStringAsFixed(2));
+  final _reference = TextEditingController();
+  SettlementMode _mode = SettlementMode.cash;
+  late DateTime _date = DateUtils.dateOnly(context.read<OrderStore>().today);
+  String? _error;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    _reference.dispose();
+    super.dispose();
+  }
+
+  double get _value => double.tryParse(_amount.text.trim()) ?? 0;
+
+  void _save() {
+    final store = context.read<OrderStore>();
+    final now = store.today;
+    final at = DateUtils.isSameDay(_date, now)
+        ? now
+        : DateTime(_date.year, _date.month, _date.day, 12);
+    final (err, parts) = store.recordAccountPayment(
+      widget.account,
+      amount: _value,
+      mode: _mode,
+      at: at,
+      reference: _reference.text,
+    );
+    if (err != null) {
+      setState(() => _error = err);
+      return;
+    }
+    Navigator.pop(context);
+    final settled = parts.where((p) => p.$1.balance == 0).length;
+    final left = roundQar(_owed - _value);
+    showToast(
+      context,
+      '${qar(_value)} received over ${parts.length} '
+      'order${parts.length == 1 ? '' : 's'} · $settled settled'
+      '${left > 0 ? ' · ${qar(left)} still outstanding' : ''}',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = context.read<OrderStore>().today;
+    final parts = {
+      for (final (o, part) in allocatePayment(_owing, _value)) o.id: part,
+    };
+    final after = roundQar(_owed - _value);
+    final firstPlaced = _owing.isEmpty
+        ? now
+        : _owing.map((o) => o.placedOn).reduce((a, b) => a.isBefore(b) ? a : b);
+    return AlertDialog(
+      title: Text('Record payment', style: AppText.serif(22)),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520, minWidth: 320),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '${widget.name} · ${_owing.length} '
+                'order${_owing.length == 1 ? '' : 's'} outstanding · '
+                '${qar(_owed)} due',
+                style: AppText.sans(13, color: AppColors.textSecondary),
+              ),
+              if (_owing.isEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Nothing is outstanding on this account.',
+                  style: AppText.sans(13.5),
+                ),
+              ] else ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _amount,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(
+                      RegExp(r'^\d*\.?\d{0,2}'),
+                    ),
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'Amount received (QAR)',
+                    helperText:
+                        'Paid into the orders with the earliest credit '
+                        'date first.',
+                  ),
+                  onChanged: (_) => setState(() => _error = null),
+                ),
+                const SizedBox(height: 14),
+                Text('Payment mode', style: AppText.sans(13)),
+                const SizedBox(height: 6),
+                SegmentedButton<SettlementMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: SettlementMode.cash,
+                      icon: Icon(LucideIcons.banknote, size: 16),
+                      label: Text('Cash'),
+                    ),
+                    ButtonSegment(
+                      value: SettlementMode.bankTransfer,
+                      icon: Icon(LucideIcons.landmark, size: 16),
+                      label: Text('Bank Transfer'),
+                    ),
+                  ],
+                  selected: {_mode},
+                  onSelectionChanged: (s) => setState(() => _mode = s.first),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _reference,
+                        decoration: InputDecoration(
+                          labelText: _mode == SettlementMode.bankTransfer
+                              ? 'Transfer reference (optional)'
+                              : 'Receipt no. (optional)',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final d = await showDatePicker(
+                          context: context,
+                          initialDate: _date,
+                          firstDate: firstPlaced.subtract(
+                            const Duration(days: 1),
+                          ),
+                          lastDate: context.read<OrderStore>().today,
+                          helpText: 'Received on',
+                        );
+                        if (d != null) setState(() => _date = d);
+                      },
+                      icon: const Icon(LucideIcons.calendar, size: 16),
+                      label: Text(formatShortDate(_date)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'How it is applied',
+                  style: AppText.sans(13, weight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Column(
+                    children: [
+                      for (final o in _owing)
+                        _AllocationRow(
+                          order: o,
+                          part: parts[o.id] ?? 0,
+                          now: now,
+                        ),
+                      const Divider(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Left outstanding after this',
+                              style: AppText.sans(
+                                13.5,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            after <= 0 ? 'All settled' : qar(after),
+                            style: AppText.sans(
+                              14,
+                              weight: FontWeight.w800,
+                              color: after <= 0
+                                  ? const Color(0xFF15803D)
+                                  : AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                    ],
+                  ),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(_error!, style: AppText.sans(13, color: AppColors.error)),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (_owing.isNotEmpty)
+          ElevatedButton(onPressed: _save, child: const Text('Record payment')),
+      ],
+    );
+  }
+}
+
+/// One order in the lump-sum preview: what it owes and what it gets.
+class _AllocationRow extends StatelessWidget {
+  const _AllocationRow({
+    required this.order,
+    required this.part,
+    required this.now,
+  });
+  final Order order;
+  final double part;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final full = part > 0 && roundQar(o.outstanding - part) == 0;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(o.id, style: AppText.sans(13, weight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Wrap(
+                  spacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    CreditDueChip(order: o, now: now),
+                    Text(
+                      'owes ${qar(o.outstanding)}',
+                      style: AppText.sans(12, color: AppColors.textSecondary),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                part == 0 ? '—' : qar(part),
+                style: AppText.sans(
+                  13.5,
+                  weight: FontWeight.w800,
+                  color: part == 0
+                      ? AppColors.textSecondary
+                      : AppColors.textPrimary,
+                ),
+              ),
+              Text(
+                part == 0
+                    ? 'Not reached'
+                    : full
+                    ? 'Settled'
+                    : 'Part paid',
+                style: AppText.sans(
+                  11.5,
+                  color: full
+                      ? const Color(0xFF15803D)
+                      : AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// The payments received against [order], newest last, each removable
 /// when [onRemove] is given.
 class SettlementList extends StatelessWidget {
@@ -423,8 +759,10 @@ class SettlementList extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '${formatShortDate(x.at)} · ${x.mode.label}'
-                    '${x.reference.isEmpty ? '' : ' · ${x.reference}'}',
+                    '${formatShortDate(x.at)} · ${x.mode.label}${x.atDelivery ? ' · at delivery' : ''}'
+                    '${x.reference.isEmpty ? '' : ' · ${x.reference}'}'
+                    '${x.isLumpSumPart ? ' · part of ${qar(x.batchTotal)} '
+                              'paid on several orders' : ''}',
                     style: AppText.sans(13),
                   ),
                 ),

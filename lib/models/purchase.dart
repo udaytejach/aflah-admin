@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 
 import 'order.dart' show OrderLine;
+import 'product.dart' show StockBatch;
 
 /// Money in whole dirhams (1/100 QAR), so totals add up exactly.
 int cents(num qar) => (qar * 100).round();
@@ -32,7 +33,31 @@ class PurchaseItem {
     required this.sku,
     required this.quantity,
     required this.unitCost,
+    this.batchNumber = '',
+    this.expiry,
+    this.warehouseId = '',
   });
+
+  /// Where it was put away.
+  final String warehouseId;
+
+  /// The supplier's batch (lot) number and its expiry date. Purchases
+  /// before batches were recorded have neither.
+  final String batchNumber;
+  final DateTime? expiry;
+
+  /// The batch these units go into stock as.
+  StockBatch? batch(String source, DateTime receivedAt) =>
+      batchNumber.isEmpty || expiry == null
+      ? null
+      : StockBatch(
+          number: batchNumber,
+          expiry: expiry!,
+          qty: quantity,
+          receivedAt: receivedAt,
+          source: source,
+          warehouseId: warehouseId,
+        );
 
   final String productId;
   final String name;
@@ -54,6 +79,9 @@ class PurchaseItem {
     'sku': sku,
     'quantity': quantity,
     'unitCost': unitCost,
+    if (batchNumber.isNotEmpty) 'batchNumber': batchNumber,
+    if (expiry != null) 'expiry': Timestamp.fromDate(expiry!),
+    if (warehouseId.isNotEmpty) 'warehouseId': warehouseId,
   };
 
   factory PurchaseItem.fromMap(Map<String, dynamic> m) => PurchaseItem(
@@ -63,6 +91,9 @@ class PurchaseItem {
     sku: '${m['sku'] ?? ''}',
     quantity: ((m['quantity'] as num?) ?? 0).toInt(),
     unitCost: ((m['unitCost'] as num?) ?? 0).toDouble(),
+    batchNumber: '${m['batchNumber'] ?? ''}',
+    expiry: (m['expiry'] as Timestamp?)?.toDate(),
+    warehouseId: '${m['warehouseId'] ?? ''}',
   );
 
   /// In the shape the stock helper takes (see adjustVariants).
@@ -93,6 +124,7 @@ class NewPurchase {
     required this.total,
     this.items = const [],
     this.reference = '',
+    this.deliveryNote = '',
     this.notes = '',
   });
 
@@ -100,6 +132,9 @@ class NewPurchase {
 
   /// The supplier's invoice or bill number, if any.
   final String reference;
+
+  /// The supplier's delivery note number, if any.
+  final String deliveryNote;
 
   /// When the goods were bought; decides the profit & loss period.
   final DateTime date;
@@ -134,11 +169,13 @@ class Purchase {
     required this.createdBy,
     this.items = const [],
     this.createdAt,
+    this.deliveryNote = '',
   });
 
   final String id;
   final String supplier;
   final String reference;
+  final String deliveryNote;
   final DateTime date;
   final List<PurchaseItem> items;
   final List<CostLine> lines;
@@ -160,6 +197,7 @@ class Purchase {
     id: id,
     supplier: '${m['supplier'] ?? ''}',
     reference: '${m['reference'] ?? ''}',
+    deliveryNote: '${m['deliveryNote'] ?? ''}',
     date: (m['date'] as Timestamp?)?.toDate() ?? DateTime(2000),
     items: [
       for (final i in (m['items'] as List?) ?? const [])
@@ -184,6 +222,7 @@ class Purchase {
     id: id,
     supplier: p.supplier,
     reference: p.reference,
+    deliveryNote: p.deliveryNote,
     date: p.date,
     items: p.items,
     lines: p.lines,

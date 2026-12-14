@@ -52,14 +52,21 @@ List<TableCol<Order>> orderColumns({bool compact = false}) => [
   if (!compact)
     TableCol(
       'Items',
-      (o) => Text('${o.itemCount}', style: AppText.sans(13.5)),
+      (o) => Text(
+        o.partlyReturned
+            ? '${o.keptItemCount}/${o.itemCount}'
+            : '${o.itemCount}',
+        style: AppText.sans(13.5),
+      ),
       flex: 0.5,
       alignEnd: true,
     ),
   TableCol(
     'Total',
-    (o) =>
-        Text(qar(o.total), style: AppText.sans(13.5, weight: FontWeight.w700)),
+    (o) => Text(
+      qar(o.netTotal),
+      style: AppText.sans(13.5, weight: FontWeight.w700),
+    ),
     flex: 1,
     alignEnd: true,
   ),
@@ -108,14 +115,15 @@ class OrderMobileCard extends StatelessWidget {
               ),
             ),
             Text(
-              qar(o.total),
+              qar(o.netTotal),
               style: AppText.sans(14.5, weight: FontWeight.w800),
             ),
           ],
         ),
         const SizedBox(height: 3),
         Text(
-          '${o.customer.name} · ${o.address.area} · ${o.itemCount} items',
+          '${o.customer.name} · ${o.address.area} · ${o.itemCount} items'
+          '${o.partlyReturned ? ' · ${o.returnedUnits} returned' : ''}',
           style: AppText.sans(12.5, color: AppColors.textSecondary),
         ),
         Text(
@@ -196,6 +204,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
   List<Order> _filter(OrderStore store) {
     final q = _query.trim().toLowerCase();
     return store.orders.where((o) {
+      // Returned orders live under Returns.
+      if (o.status == OrderStatus.returned) return false;
       if (_status == 'open' && !o.status.isOpen) return false;
       if (_status != 'all' && _status != 'open' && o.status.name != _status) {
         return false;
@@ -274,8 +284,19 @@ class _OrdersScreenState extends State<OrdersScreen> {
         PageHeader(
           title: 'Orders',
           subtitle:
-              '${store.orders.length} orders · ${store.openCount} waiting to be fulfilled',
+              '${store.orders.length - store.returns.length} orders · '
+              '${store.openCount} waiting to be fulfilled',
           actions: [
+            OutlinedButton.icon(
+              onPressed: () => context.go('/returns'),
+              icon: const Icon(LucideIcons.undo2, size: 17),
+              label: Text('Returns (${store.returns.length})'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => context.go('/orders/deleted'),
+              icon: const Icon(LucideIcons.archiveX, size: 17),
+              label: const Text('Deleted'),
+            ),
             ElevatedButton.icon(
               onPressed: () => context.go('/orders/new'),
               icon: const Icon(LucideIcons.plus, size: 17),
@@ -306,7 +327,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 ('all', 'All', store.orders.length),
                 ('open', 'Open', store.openCount),
                 for (final s in OrderStatus.values)
-                  (s.name, s.label, store.countWhere(s)),
+                  if (s != OrderStatus.returned)
+                    (s.name, s.label, store.countWhere(s)),
               ])
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
@@ -373,15 +395,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                 MenuAnchor(
                   menuChildren: [
                     for (final s in OrderStatus.values)
-                      MenuItemButton(
-                        leadingIcon: Icon(
-                          Icons.circle,
-                          size: 10,
-                          color: s.color,
+                      if (s != OrderStatus.returned)
+                        MenuItemButton(
+                          leadingIcon: Icon(
+                            Icons.circle,
+                            size: 10,
+                            color: s.color,
+                          ),
+                          onPressed: () => _bulkStatus(s),
+                          child: Text(s.label),
                         ),
-                        onPressed: () => _bulkStatus(s),
-                        child: Text(s.label),
-                      ),
                   ],
                   builder: (context, c, _) => ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(

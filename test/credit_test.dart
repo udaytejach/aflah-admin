@@ -246,4 +246,107 @@ void main() {
     expect(s.settlements.map((x) => x.$1.id), ['A', 'B']);
     expect(s.paidInPeriod, 150);
   });
+
+  test('a lump sum pays the earliest credit date first', () async {
+    // Due 5 Nov, 3 Dec and 15 Jan
+    final a = order('A', total: 300, delivered: DateTime(2026, 10, 6));
+    final b = order('B', total: 200, delivered: DateTime(2026, 11, 3));
+    final c = order(
+      'C',
+      total: 400,
+      delivered: DateTime(2026, 12, 1),
+      credit: {'dueDate': Timestamp.fromDate(DateTime(2027, 1, 15))},
+    );
+    final notYet = order('D', status: 'packed');
+    final other = order('X', uid: 'c1', delivered: DateTime(2026, 10, 1));
+    final (store, repo) = await storeWith([c, notYet, b, other, a]);
+    store.recordSettlement(
+      a,
+      amount: 100,
+      mode: SettlementMode.cash,
+      at: DateTime(2026, 11, 20),
+    );
+
+    expect(allocatePayment([c, b, a], 350).map((p) => (p.$1.id, p.$2)), [
+      ('A', 200.0),
+      ('B', 150.0),
+    ]);
+
+    final (err, parts) = store.recordAccountPayment(
+      'b1',
+      amount: 450,
+      mode: SettlementMode.bankTransfer,
+      at: DateTime(2026, 12, 9),
+      reference: ' QNB-1 ',
+    );
+    expect(err, isNull);
+    expect(parts.map((p) => (p.$1.id, p.$2)), [
+      ('A', 200.0),
+      ('B', 200.0),
+      ('C', 50.0),
+    ]);
+    expect(a.paymentStatus, PaymentStatus.paid);
+    expect(b.paymentStatus, PaymentStatus.paid);
+    expect(c.outstanding, 350);
+    expect(c.paymentStatus, PaymentStatus.pending);
+    expect(notYet.settlements, isEmpty, reason: 'not delivered, not owed');
+    expect(other.settlements, isEmpty, reason: 'another account');
+    final x = c.settlements.single;
+    expect(x.isLumpSumPart, isTrue);
+    expect(x.batchTotal, 450);
+    expect(x.reference, 'QNB-1');
+    expect(x.mode, SettlementMode.bankTransfer);
+    expect(b.settlements.single.batchId, x.batchId);
+    expect(repo.paymentsSaved, containsAll(['A', 'B', 'C']));
+    expect(store.lumpSumParts(x.batchId), hasLength(3));
+
+    // On the statement, each part shows against its order
+    final s = Statement.build(
+      store.orders,
+      'b1',
+      from: DateTime(2026, 12, 1),
+      to: DateTime(2026, 12, 10),
+    );
+    expect(s.paidInPeriod, 450);
+    expect(s.overallOutstanding, 350); // C; D is not delivered yet
+  });
+
+  test('lump sum limits, and removing one takes back every part', () async {
+    final a = order('A', total: 300, delivered: DateTime(2026, 10, 6));
+    final b = order('B', total: 200, delivered: DateTime(2026, 11, 3));
+    final (store, _) = await storeWith([a, b]);
+    Future<String?> pay(double v) async => store
+        .recordAccountPayment(
+          'b1',
+          amount: v,
+          mode: SettlementMode.cash,
+          at: today,
+        )
+        .$1;
+
+    expect(await pay(0), 'Enter an amount above 0');
+    expect(await pay(500.01), 'More than the QAR 500.00 outstanding');
+    expect(
+      store
+          .recordAccountPayment(
+            'nobody',
+            amount: 10,
+            mode: SettlementMode.cash,
+            at: today,
+          )
+          .$1,
+      'Nothing is outstanding on this account',
+    );
+    expect(await pay(400), isNull);
+    store.recordSettlement(b, amount: 20, mode: SettlementMode.cash, at: today);
+    expect(b.paid, 120);
+
+    final part = b.settlements.first;
+    expect(store.removeSettlement(b, part.id), isTrue);
+    expect(a.settlements, isEmpty);
+    expect(a.outstanding, 300);
+    expect(a.paymentStatus, PaymentStatus.pending);
+    expect(b.settlements.single.amount, 20, reason: 'separate payment kept');
+    expect(b.outstanding, 180);
+  });
 }

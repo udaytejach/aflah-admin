@@ -9,6 +9,7 @@ import '../services/exports.dart';
 import '../state/catalog_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/image_source_field.dart';
 import '../widgets/product_delete.dart';
 
 class CategoriesScreen extends StatefulWidget {
@@ -434,6 +435,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                 ),
                 const SizedBox(height: 10),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     ValueListenableBuilder(
                       valueListenable: _image,
@@ -441,14 +443,12 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: TextFormField(
+                      child: ImageSourceField(
                         controller: _image,
-                        decoration: const InputDecoration(
-                          labelText: 'Image URL',
-                        ),
+                        folder: 'categories/${widget.existing?.id ?? 'new'}',
                         validator: (v) => (v ?? '').trim().startsWith('http')
                             ? null
-                            : 'Enter a full URL',
+                            : 'Enter a full URL, or upload an image',
                       ),
                     ),
                   ],

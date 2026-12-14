@@ -94,7 +94,9 @@ abstract class OrderRepository {
   /// Product stock follows the status: a delivered order's quantities are
   /// subtracted once, and added back if it leaves delivered. Returns what
   /// happened to stock, for the admin, or null when stock did not move.
-  Future<String?> saveOrder(Order order);
+  /// With [withPayment] the payment type, settlements and payment status
+  /// are saved in the same write.
+  Future<String?> saveOrder(Order order, {bool withPayment = false});
 
   /// Places [o] for its customer, numbered in their series, with delivery
   /// charged from the current settings. Returns the order number.
@@ -107,8 +109,23 @@ abstract class OrderRepository {
   /// status.
   Future<void> savePayment(Order order);
 
+  /// [savePayment] for several orders at once: all are saved, or none.
+  Future<void> savePayments(List<Order> orders);
+
   /// The customer's saved delivery addresses; empty if none or unreadable.
   Future<List<DeliveryAddress>> addresses(String uid);
+
+  /// Saves a return just added to [order] as [record]: its items go back
+  /// into stock if the order's stock had been taken out. Returns what
+  /// happened to stock.
+  Future<String?> saveReturn(Order order, ReturnRecord record);
+
+  /// Moves the order into the deleted-orders log with [record], putting its
+  /// stock back if it had been taken out. Returns what happened to stock.
+  Future<String?> deleteOrder(Order order, VoidRecord record);
+
+  /// Orders deleted by an admin, most recently deleted first.
+  Stream<List<DeletedOrder>> watchDeleted();
 }
 
 /// Why an order could not be created, in words for the admin.
@@ -135,7 +152,7 @@ class FirestoreOrderRepository implements OrderRepository {
       );
 
   @override
-  Future<String?> saveOrder(Order order) async {
+  Future<String?> saveOrder(Order order, {bool withPayment = false}) async {
     final orderRef = _db.doc('orders/${order.id}');
     final want = order.shouldDeductStock;
     // Kept outside the transaction: on the web its return value passes
@@ -152,7 +169,8 @@ class FirestoreOrderRepository implements OrderRepository {
       final has = snap.data()?['stockDeducted'] == true;
       final byProduct = <String, List<OrderLine>>{};
       if (has != want) {
-        for (final l in order.lines) {
+        // Returned items are back in stock already.
+        for (final l in order.keptLines) {
           if (l.productId.isEmpty) {
             skipped.add(l.name);
           } else {
@@ -187,6 +205,7 @@ class FirestoreOrderRepository implements OrderRepository {
       }
       tx.update(orderRef, {
         ...order.fulfilmentMap(),
+        if (withPayment) ...order.paymentMap(),
         'stockDeducted': want,
         'updatedAt': FieldValue.serverTimestamp(),
       });
@@ -283,6 +302,171 @@ class FirestoreOrderRepository implements OrderRepository {
   );
 
   @override
+  Future<void> savePayments(List<Order> orders) {
+    final batch = _db.batch();
+    for (final o in orders) {
+      batch.update(_db.doc('orders/${o.id}'), {
+        ...o.paymentMap(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    return batch.commit();
+  }
+
+  @override
+  Future<String?> saveReturn(Order order, ReturnRecord record) async {
+    final orderRef = _db.doc('orders/${order.id}');
+    var units = 0;
+    var skipped = <String>[];
+    var restock = false;
+    await _db.runTransaction<void>((tx) async {
+      units = 0;
+      skipped = [];
+      final snap = await tx.get(orderRef);
+      if (!snap.exists) throw StateError('${order.id} no longer exists');
+      final data = snap.data()!;
+      final before = ((data['returns'] as List?) ?? const []).length;
+      if (before != order.returns.length - 1) {
+        throw StateError('${order.id} changed meanwhile: open it again');
+      }
+      restock = data['stockDeducted'] == true;
+      final byProduct = <String, List<OrderLine>>{};
+      if (restock) {
+        for (final item in record.items) {
+          final l = order.lines[item.line];
+          final back = OrderLine(
+            productId: l.productId,
+            name: l.name,
+            variant: l.variant,
+            sku: l.sku,
+            quantity: item.qty,
+            unitPrice: l.unitPrice,
+            imageUrl: l.imageUrl,
+            unit: l.unit,
+          );
+          if (l.productId.isEmpty) {
+            skipped.add(l.name);
+          } else {
+            (byProduct[l.productId] ??= []).add(back);
+          }
+        }
+      }
+      final products = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final id in byProduct.keys) {
+        products[id] = await tx.get(_db.doc('products/$id'));
+      }
+      for (final MapEntry(key: id, value: p) in products.entries) {
+        final lines = byProduct[id]!;
+        if (!p.exists) {
+          skipped.addAll(lines.map((l) => l.name));
+          continue;
+        }
+        final r = adjustVariants(
+          (p.data()!['variants'] as List?) ?? const [],
+          lines,
+          1,
+        );
+        skipped.addAll(r.unmatched.map((l) => '${l.name} (${l.variant})'));
+        units += lines
+            .where((l) => !r.unmatched.contains(l))
+            .fold(0, (s, l) => s + l.quantity);
+        tx.update(p.reference, {
+          'variants': r.variants,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      tx.update(orderRef, {
+        ...order.fulfilmentMap(),
+        'stockDeducted': restock && order.shouldDeductStock,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    });
+    order.stockDeducted = restock && order.shouldDeductStock;
+    if (!restock) return null;
+    return stockSummary(
+      orderId: order.id,
+      deducted: false,
+      units: units,
+      skipped: skipped,
+    );
+  }
+
+  @override
+  Future<String?> deleteOrder(Order order, VoidRecord record) async {
+    final orderRef = _db.doc('orders/${order.id}');
+    var units = 0;
+    var skipped = <String>[];
+    await _db.runTransaction<void>((tx) async {
+      units = 0;
+      skipped = [];
+      final snap = await tx.get(orderRef);
+      if (!snap.exists) throw StateError('${order.id} is already gone');
+      final data = snap.data()!;
+      final stored = Order.fromMap(snap.id, data);
+      final byProduct = <String, List<OrderLine>>{};
+      if (data['stockDeducted'] == true) {
+        for (final l in stored.keptLines) {
+          if (l.productId.isEmpty) {
+            skipped.add(l.name);
+          } else {
+            (byProduct[l.productId] ??= []).add(l);
+          }
+        }
+      }
+      final products = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+      for (final id in byProduct.keys) {
+        products[id] = await tx.get(_db.doc('products/$id'));
+      }
+      for (final MapEntry(key: id, value: p) in products.entries) {
+        final lines = byProduct[id]!;
+        if (!p.exists) {
+          skipped.addAll(lines.map((l) => l.name));
+          continue;
+        }
+        final r = adjustVariants(
+          (p.data()!['variants'] as List?) ?? const [],
+          lines,
+          1,
+        );
+        skipped.addAll(r.unmatched.map((l) => '${l.name} (${l.variant})'));
+        units += lines
+            .where((l) => !r.unmatched.contains(l))
+            .fold(0, (s, l) => s + l.quantity);
+        tx.update(p.reference, {
+          'variants': r.variants,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      tx.set(_db.doc('deletedOrders/${order.id}'), {
+        ...data,
+        'stockDeducted': false,
+        'deletion': {
+          'reason': record.reason,
+          'by': record.by,
+          'at': FieldValue.serverTimestamp(),
+        },
+      });
+      tx.delete(orderRef);
+    });
+    return stockSummary(
+      orderId: order.id,
+      deducted: false,
+      units: units,
+      skipped: skipped,
+    );
+  }
+
+  @override
+  Stream<List<DeletedOrder>> watchDeleted() => _db
+      .collection('deletedOrders')
+      .snapshots()
+      .map(
+        (s) =>
+            [for (final d in s.docs) DeletedOrder.fromMap(d.id, d.data())]
+              ..sort((a, b) => b.record.at.compareTo(a.record.at)),
+      );
+
+  @override
   Future<List<DeliveryAddress>> addresses(String uid) async {
     try {
       final s = await _db.collection('users/$uid/addresses').get();
@@ -350,11 +534,61 @@ class MemoryOrderRepository implements OrderRepository {
   Future<void> savePayment(Order order) async => paymentsSaved.add(order.id);
 
   @override
+  Future<void> savePayments(List<Order> orders) async =>
+      paymentsSaved.addAll(orders.map((o) => o.id));
+
+  @override
   Future<List<DeliveryAddress>> addresses(String uid) async =>
       savedAddresses[uid] ?? const [];
+
+  final returnsSaved = <ReturnRecord>[];
+
   @override
-  Future<String?> saveOrder(Order order) async {
+  Future<String?> saveReturn(Order order, ReturnRecord record) async {
+    returnsSaved.add(record);
+    final restock = order.stockDeducted;
+    order.stockDeducted = restock && order.shouldDeductStock;
+    return restock
+        ? stockSummary(
+            orderId: order.id,
+            deducted: false,
+            units: record.units,
+            skipped: const [],
+          )
+        : null;
+  }
+
+  final deleted = <DeletedOrder>[];
+  final _deletedChanges = StreamController<List<DeletedOrder>>.broadcast();
+
+  @override
+  Future<String?> deleteOrder(Order order, VoidRecord record) async {
+    orders.removeWhere((o) => o.id == order.id);
+    final restocked = order.stockDeducted;
+    order.stockDeducted = false;
+    deleted.insert(0, DeletedOrder(order, record));
+    _changes.add(List.of(orders));
+    _deletedChanges.add(List.of(deleted));
+    return restocked
+        ? stockSummary(
+            orderId: order.id,
+            deducted: false,
+            units: order.itemCount,
+            skipped: const [],
+          )
+        : null;
+  }
+
+  @override
+  Stream<List<DeletedOrder>> watchDeleted() async* {
+    yield List.of(deleted);
+    yield* _deletedChanges.stream;
+  }
+
+  @override
+  Future<String?> saveOrder(Order order, {bool withPayment = false}) async {
     saved.add(order.id);
+    if (withPayment) paymentsSaved.add(order.id);
     order.stockDeducted = order.shouldDeductStock;
     return null;
   }

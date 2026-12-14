@@ -7,10 +7,21 @@ import 'package:flutter/foundation.dart';
 import '../data/repositories.dart';
 import '../models/new_order.dart';
 import '../models/order.dart';
+import 'credit_report.dart';
 import 'auth_store.dart';
 
 /// Live orders placed on the storefront. Listens only while an admin is
 /// signed in, since the database refuses everyone else.
+/// How the customer pays when an order is delivered.
+enum DeliveryPay {
+  full('Paid in full'),
+  part('Part paid'),
+  credit('All on credit');
+
+  const DeliveryPay(this.label);
+  final String label;
+}
+
 class OrderStore extends ChangeNotifier {
   OrderStore(this.repo, this._auth, {DateTime Function()? clock})
     : _now = clock ?? DateTime.now {
@@ -23,6 +34,11 @@ class OrderStore extends ChangeNotifier {
   final DateTime Function() _now;
   final _random = Random();
   StreamSubscription<List<Order>>? _sub;
+  StreamSubscription<List<DeletedOrder>>? _deletedSub;
+  List<DeletedOrder> _deleted = [];
+
+  /// Orders an admin deleted, with the reason; most recent first.
+  List<DeletedOrder> get deleted => List.unmodifiable(_deleted);
 
   List<Order> _orders = [];
   bool _loading = false;
@@ -50,6 +66,14 @@ class OrderStore extends ChangeNotifier {
 
   void _syncWithAuth() {
     if (_auth.isSignedIn && _sub == null) {
+      _deletedSub = repo.watchDeleted().listen(
+        (list) {
+          _deleted = list;
+          notifyListeners();
+        },
+        onError: (Object e) =>
+            debugPrint('OrderStore: deleted orders unreadable: $e'),
+      );
       _loading = true;
       _error = null;
       _sub = repo.watchOrders().listen(
@@ -75,6 +99,9 @@ class OrderStore extends ChangeNotifier {
     } else if (!_auth.isSignedIn && _sub != null) {
       _sub!.cancel();
       _sub = null;
+      _deletedSub?.cancel();
+      _deletedSub = null;
+      _deleted = [];
       _orders = [];
       notifyListeners();
     }
@@ -84,6 +111,7 @@ class OrderStore extends ChangeNotifier {
   void dispose() {
     _auth.removeListener(_syncWithAuth);
     _sub?.cancel();
+    _deletedSub?.cancel();
     super.dispose();
   }
 
@@ -98,6 +126,116 @@ class OrderStore extends ChangeNotifier {
   }
 
   int get openCount => _orders.where((o) => o.status.isOpen).length;
+
+  /// Every return, most recent first, with its order.
+  List<(Order, ReturnRecord)> get returns => [
+    for (final o in _orders)
+      for (final r in o.returns) (o, r),
+  ]..sort((a, b) => b.$2.at.compareTo(a.$2.at));
+
+  /// Why nothing more can be returned on [o] now, or null if it can.
+  static String? returnBlocked(Order o) => switch (o.status) {
+    OrderStatus.delivered =>
+      o.keptItemCount <= 0 ? 'Every item is already returned' : null,
+    OrderStatus.returned => 'It is already returned',
+    OrderStatus.cancelled => 'It is cancelled',
+    _ => 'Only delivered orders are returned; cancel it instead',
+  };
+
+  /// Takes back [quantities] (units per line index) of a delivered order:
+  /// they go back into stock, the order is worth that much less in sales,
+  /// profit and what the customer owes, and anything they paid beyond what
+  /// they kept is refunded. Once nothing is left with the customer the
+  /// order is Returned. Returns an error message, or null when done.
+  Future<String?> returnOrder(
+    Order o, {
+    required Map<int, int> quantities,
+    required String reason,
+  }) async {
+    final blocked = returnBlocked(o);
+    if (blocked != null) return blocked;
+    final why = reason.trim();
+    if (why.length < 3) return 'Give the reason for the return';
+    final items = <ReturnedItem>[];
+    for (final MapEntry(key: i, value: q) in quantities.entries) {
+      if (q <= 0) continue;
+      if (i < 0 || i >= o.lines.length) return 'That item is not on the order';
+      if (q > o.keptQty(i)) {
+        return 'Only ${o.keptQty(i)} of ${o.lines[i].name} can be returned';
+      }
+      items.add(ReturnedItem(i, q));
+    }
+    if (items.isEmpty) return 'Choose what is being returned';
+    items.sort((a, b) => a.line.compareTo(b.line));
+    final quote = o.returnQuote(quantities);
+    final at = _clock(o);
+    final record = ReturnRecord(
+      id: 'R${o.returns.length + 1}',
+      at: at,
+      by: _auth.email,
+      reason: why,
+      items: items,
+      value: quote.value,
+      refund: quote.refund,
+      full: quote.full,
+    );
+    final undo = (o.status, o.paymentStatus, o.history.length);
+    o.returns = [...o.returns, record];
+    // A partial return is kept in the order's returns, not its status
+    // history: the order is still delivered, on the day it was.
+    if (quote.full) {
+      o.status = OrderStatus.returned;
+      o.history.add(StatusEvent(OrderStatus.returned, at, why));
+      if (o.refunded > 0) o.paymentStatus = PaymentStatus.refunded;
+    }
+    notifyListeners();
+    try {
+      final summary = await repo.saveReturn(o, record);
+      if (summary != null) _notice = summary;
+      notifyListeners();
+      return null;
+    } catch (e) {
+      debugPrint('OrderStore.returnOrder: $e');
+      o.returns = [...o.returns]..removeLast();
+      o.status = undo.$1;
+      o.paymentStatus = undo.$2;
+      o.history.removeRange(undo.$3, o.history.length);
+      notifyListeners();
+      return 'Could not save the return: $e';
+    }
+  }
+
+  /// Why [o] can't be deleted, or null if it can.
+  static String? deleteBlocked(Order o) => switch (o.status) {
+    OrderStatus.delivered => 'It is delivered: return it instead',
+    OrderStatus.returned => 'Returned orders stay on record',
+    _ => null,
+  };
+
+  /// Deletes [o], keeping it in the deleted-orders log with [reason]. Its
+  /// stock goes back if it had been taken out. Returns a message for the
+  /// admin, and whether it worked.
+  Future<(String, bool)> deleteOrder(Order o, {required String reason}) async {
+    final blocked = deleteBlocked(o);
+    if (blocked != null) return (blocked, false);
+    final why = reason.trim();
+    if (why.length < 3) return ('Give the reason for deleting it', false);
+    try {
+      final stock = await repo.deleteOrder(
+        o,
+        VoidRecord(reason: why, at: _now(), by: _auth.email),
+      );
+      _orders = [
+        for (final x in _orders)
+          if (x.id != o.id) x,
+      ];
+      notifyListeners();
+      return ('${o.id} deleted${stock == null ? '' : '. $stock'}', true);
+    } catch (e) {
+      debugPrint('OrderStore.deleteOrder: $e');
+      return ('Could not delete ${o.id}: $e', false);
+    }
+  }
 
   int countWhere(OrderStatus s) => _orders.where((o) => o.status == s).length;
 
@@ -129,6 +267,81 @@ class OrderStore extends ChangeNotifier {
     }
     _save(o);
     return true;
+  }
+
+  /// Hands [o] over to the customer, settling how it is paid in the same
+  /// save:
+  /// - [DeliveryPay.full]: everything is paid now;
+  /// - [DeliveryPay.part]: [paidNow] is paid now and the rest goes on
+  ///   credit on [terms];
+  /// - [DeliveryPay.credit]: all of it goes on credit on [terms].
+  /// Money paid now on a credit order is kept as a settlement marked as paid
+  /// at delivery. Returns an error message, or null when delivered.
+  String? deliver(
+    Order o, {
+    required DeliveryPay pay,
+    double paidNow = 0,
+    SettlementMode mode = SettlementMode.cash,
+    CreditTerms? terms,
+    String reference = '',
+    String note = '',
+  }) {
+    if (o.status == OrderStatus.delivered) return 'It is already delivered';
+    if (o.status.isVoid) return 'The order is ${o.status.label.toLowerCase()}';
+    if (o.paymentStatus != PaymentStatus.pending || o.settlements.isNotEmpty) {
+      // Already settled one way or another: a plain delivery.
+      return updateStatus(o, OrderStatus.delivered, note: note)
+          ? null
+          : 'Record the payment before delivering';
+    }
+    final due = o.netTotal;
+    final now = _now();
+    Settlement paid(double amount) => Settlement(
+      id: _newId(),
+      amount: amount,
+      mode: mode,
+      at: now,
+      reference: reference.trim(),
+      recordedBy: _auth.email,
+      atDelivery: true,
+    );
+    switch (pay) {
+      case DeliveryPay.full:
+        if (o.isCredit) {
+          o.settlements = [paid(due)];
+        }
+        o.paymentStatus = PaymentStatus.paid;
+      case DeliveryPay.part:
+        if (terms == null) return 'Choose when the rest is due';
+        final a = roundQar(paidNow);
+        if (a <= 0) return 'Enter the amount paid now';
+        if (a >= due) {
+          return 'That covers the whole ${qarText(due)}: choose Paid in full';
+        }
+        o.credit = terms;
+        o.paymentMethod = creditMethod;
+        o.settlements = [paid(a)];
+      case DeliveryPay.credit:
+        if (terms == null) return 'Choose when it is due';
+        o.credit = terms;
+        o.paymentMethod = creditMethod;
+    }
+    o.status = OrderStatus.delivered;
+    o.history.add(StatusEvent(OrderStatus.delivered, _clock(o), note.trim()));
+    notifyListeners();
+    repo
+        .saveOrder(o, withPayment: true)
+        .then((summary) {
+          if (summary == null) return;
+          _notice = summary;
+          notifyListeners();
+        })
+        .catchError((Object e) {
+          debugPrint('OrderStore: could not deliver ${o.id}: $e');
+          _writeError = 'Could not save order ${o.id}: $e';
+          notifyListeners();
+        });
+    return null;
   }
 
   /// Returns how many orders changed; unpaid orders are not delivered.
@@ -185,7 +398,9 @@ class OrderStore extends ChangeNotifier {
 
   /// Why the payment type can't change now, or null if it can.
   static String? creditLocked(Order o, {required bool toCredit}) {
-    if (o.status == OrderStatus.cancelled) return 'The order is cancelled';
+    if (o.status.isVoid) {
+      return 'The order is ${o.status.label.toLowerCase()}';
+    }
     if (o.paymentStatus != PaymentStatus.pending) {
       return 'The order is already ${o.paymentStatus.label.toLowerCase()}';
     }
@@ -224,7 +439,9 @@ class OrderStore extends ChangeNotifier {
     String reference = '',
   }) {
     if (!o.isCredit) return 'Only credit orders take settlements';
-    if (o.status == OrderStatus.cancelled) return 'The order is cancelled';
+    if (o.status.isVoid) {
+      return 'The order is ${o.status.label.toLowerCase()}';
+    }
     final a = roundQar(amount);
     if (a <= 0) return 'Enter an amount above 0';
     if (a > o.balance) return 'More than the ${qarText(o.balance)} left to pay';
@@ -232,7 +449,7 @@ class OrderStore extends ChangeNotifier {
       ...o.settlements,
       Settlement(
         // Unique even if two are recorded in the same instant.
-        id: '${_now().microsecondsSinceEpoch}-${_random.nextInt(1 << 32)}',
+        id: _newId(),
         amount: a,
         mode: mode,
         at: at,
@@ -247,19 +464,102 @@ class OrderStore extends ChangeNotifier {
     return null;
   }
 
-  /// Takes back a settlement recorded by mistake.
-  bool removeSettlement(Order o, String id) {
-    if (o.status == OrderStatus.cancelled) return false;
-    final before = o.settlements.length;
-    o.settlements = [
-      for (final x in o.settlements)
-        if (x.id != id) x,
+  // On the web 1 << 32 wraps to 0, so stay within 31 bits.
+  String _newId() =>
+      '${_now().microsecondsSinceEpoch}-${_random.nextInt(0x7fffffff)}';
+
+  /// Records one payment from an account (a customer or business) that
+  /// covers several of its delivered credit orders: the earliest credit
+  /// date is paid first. Each order gets its part as a settlement, sharing
+  /// the payment's id. Returns an error message, or what each order
+  /// received.
+  (String?, List<(Order, double)>) recordAccountPayment(
+    String account, {
+    required double amount,
+    required SettlementMode mode,
+    required DateTime at,
+    String reference = '',
+  }) {
+    final a = roundQar(amount);
+    if (a <= 0) return ('Enter an amount above 0', const []);
+    final mine = [
+      for (final o in _orders)
+        if (accountKey(o) == account) o,
     ];
-    if (o.settlements.length == before) return false;
-    o.paymentStatus = o.balance == 0
-        ? PaymentStatus.paid
-        : PaymentStatus.pending;
-    _savePayment(o);
+    final owed = roundQar(mine.fold<double>(0, (s, o) => s + o.outstanding));
+    if (owed == 0) return ('Nothing is outstanding on this account', const []);
+    if (a > owed) {
+      return ('More than the ${qarText(owed)} outstanding', const []);
+    }
+    final parts = allocatePayment(mine, a);
+    final batch = _newId();
+    for (final (o, part) in parts) {
+      o.settlements = [
+        ...o.settlements,
+        Settlement(
+          id: '$batch-${o.id}',
+          amount: part,
+          mode: mode,
+          at: at,
+          reference: reference.trim(),
+          recordedBy: _auth.email,
+          batchId: batch,
+          batchTotal: a,
+        ),
+      ];
+      o.paymentStatus = o.balance == 0
+          ? PaymentStatus.paid
+          : PaymentStatus.pending;
+    }
+    final changed = [for (final (o, _) in parts) o];
+    notifyListeners();
+    repo.savePayments(changed).catchError((Object e) {
+      debugPrint('OrderStore: could not save account payment: $e');
+      _writeError = 'Could not save the payment: $e';
+      notifyListeners();
+    });
+    return (null, parts);
+  }
+
+  /// Every part of the lump sum [batchId], with its order.
+  List<(Order, Settlement)> lumpSumParts(String batchId) => [
+    for (final o in _orders)
+      for (final x in o.settlements)
+        if (x.batchId == batchId) (o, x),
+  ];
+
+  /// Takes back a settlement recorded by mistake. A part of a lump sum
+  /// takes the whole lump sum back, from every order it paid.
+  bool removeSettlement(Order o, String id) {
+    if (o.status.isVoid) return false;
+    final x = o.settlements.where((x) => x.id == id).firstOrNull;
+    if (x == null) return false;
+    final affected = x.isLumpSumPart
+        ? {
+            for (final (other, _) in lumpSumParts(x.batchId))
+              if (!other.status.isVoid) other,
+            o,
+          }
+        : {o};
+    for (final other in affected) {
+      other.settlements = [
+        for (final y in other.settlements)
+          if (y.id != id && (!x.isLumpSumPart || y.batchId != x.batchId)) y,
+      ];
+      other.paymentStatus = other.balance == 0
+          ? PaymentStatus.paid
+          : PaymentStatus.pending;
+    }
+    if (affected.length == 1) {
+      _savePayment(o);
+    } else {
+      notifyListeners();
+      repo.savePayments(affected.toList()).catchError((Object e) {
+        debugPrint('OrderStore: could not remove the payment: $e');
+        _writeError = 'Could not remove the payment: $e';
+        notifyListeners();
+      });
+    }
     return true;
   }
 

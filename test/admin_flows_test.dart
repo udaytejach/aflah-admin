@@ -6,10 +6,12 @@ import 'package:aflah_admin/data/feedback_repository.dart';
 import 'package:aflah_admin/models/feedback.dart';
 import 'package:aflah_admin/state/feedback_store.dart';
 import 'package:aflah_admin/services/download.dart';
+import 'package:aflah_admin/services/image_storage.dart';
 import 'package:aflah_admin/data/repositories.dart';
 import 'package:aflah_admin/data/seed_orders.dart';
 import 'package:aflah_admin/models/new_order.dart';
 import 'package:aflah_admin/models/order.dart';
+import 'package:aflah_admin/state/credit_report.dart';
 import 'package:aflah_admin/state/order_store.dart';
 import 'package:aflah_admin/state/settings_store.dart';
 import 'package:aflah_admin/state/purchase_store.dart';
@@ -143,8 +145,13 @@ AflahAdminApp testApp() {
     settings: _settings,
     feedback: FeedbackStore(_feedbackRepo, auth),
     purchases: PurchaseStore(_purchaseRepo, auth),
+    images: _images = MemoryImageStorage(),
   );
 }
+
+late MemoryImageStorage _images;
+
+PickedImage photo(String name) => PickedImage(name, Uint8List(64));
 
 late SettingsStore _settings;
 late MemoryPurchaseRepository _purchaseRepo;
@@ -197,6 +204,21 @@ Future<void> tapVisible(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+/// The elevated button (plain or with an icon) labelled [text].
+Finder elevated(String text) => find
+    .ancestor(
+      of: find.text(text),
+      matching: find.byWidgetPredicate((w) => w is ElevatedButton),
+    )
+    .last;
+
+/// Opens the first expiry date field's picker and accepts its date.
+Future<void> pickExpiry(WidgetTester tester) async {
+  await tapVisible(tester, find.text('Choose').first);
+  await tester.tap(find.text('OK'));
   await tester.pumpAndSettle();
 }
 
@@ -284,12 +306,17 @@ void main() {
       await exportVia(tester, 'Export', 'Download Excel (.xlsx)', '.xlsx');
       await exportVia(tester, 'Export', 'Download PDF', '.pdf');
 
-      // Order detail: advance the status, then cancel via dropdown
+      // Order detail: one step at a time, back a step, then delivered
       await go(tester, '/orders/AFLAH-84920');
       expect(find.text('Order AFLAH-84920'), findsOneWidget);
+      expect(find.text('Order progress'), findsOneWidget);
+      expect(find.text('Save status'), findsNothing, reason: 'no dropdown');
       await tapVisible(tester, find.text('Mark as Out for Delivery'));
       expect(find.text('Out for Delivery'), findsWidgets);
-      await tapVisible(tester, find.text('Mark as Delivered'));
+      await tapVisible(tester, find.text('Move back to Packed at Facility'));
+      expect(find.text('Mark as Out for Delivery'), findsOneWidget);
+      await tapVisible(tester, find.text('Mark as Out for Delivery'));
+      await tapVisible(tester, find.textContaining('Mark as Delivered'));
       expect(find.text('Delivered'), findsWidgets);
 
       // Invoice + packing slip PDFs, invoice preview
@@ -322,12 +349,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('1 selected'), findsOneWidget);
       await tapVisible(tester, find.text('Update status'));
-      await tester.tap(find.text('Quality & Lab Check').last);
+      await tester.tap(find.text('Packed at Facility').last);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Update').last);
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('marked as Quality & Lab Check'),
+        find.textContaining('marked as Packed at Facility'),
         findsOneWidget,
       );
     });
@@ -360,9 +387,53 @@ void main() {
         find.widgetWithText(TextFormField, 'Price (QAR)'),
         '24.5',
       );
-      await tester.enterText(find.widgetWithText(TextFormField, 'Stock'), '40');
+      // Photos uploaded from the library; a PDF is refused
+      _images.next = [
+        photo('Syrup front.JPG'),
+        photo('label.pdf'),
+        photo('syrup-back.webp'),
+      ];
+      await tapVisible(tester, find.text('Upload photos'));
+      await tester.pumpAndSettle();
+      expect(_images.uploaded, [
+        'https://storage.test/images/products/new/syrup-front.jpg',
+        'https://storage.test/images/products/new/syrup-back.webp',
+      ]);
+      expect(find.textContaining('label.pdf is not a JPG'), findsOneWidget);
+      // A pasted link works too
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Image URL'),
+        'https://example.com/syrup-side.png',
+      );
+      await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Add'));
+      // Sold by the box
+      await tapVisible(tester, find.text('Boxes'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Stock (boxes)'),
+        '40',
+      );
+      await tester.pumpAndSettle();
+      // New stock needs its batch and expiry
+      expect(find.text('Batch for the 40 boxes in stock'), findsOneWidget);
+      await tapVisible(tester, find.text('Create product').last);
+      expect(find.text('"Test Dates Syrup" added'), findsNothing);
+      expect(find.text('Enter the batch no.'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Batch no.'),
+        'DS-01',
+      );
+      await pickExpiry(tester);
       await tapVisible(tester, find.text('Create product').last);
       expect(find.text('"Test Dates Syrup" added'), findsOneWidget);
+      final created = _catalog.productById('test-dates-syrup')!;
+      expect(created.unit, SaleUnit.box);
+      expect(created.imageUrls, [
+        'https://storage.test/images/products/new/syrup-front.jpg',
+        'https://storage.test/images/products/new/syrup-back.webp',
+        'https://example.com/syrup-side.png',
+      ]);
+      expect(created.variants.single.batches.single.number, 'DS-01');
+      expect(created.variants.single.batches.single.qty, 40);
 
       // Edit it
       await go(tester, '/products/test-dates-syrup');
@@ -396,7 +467,11 @@ void main() {
 
       // At 0 stock it can be deleted
       await go(tester, '/products/test-dates-syrup');
-      await tester.enterText(find.widgetWithText(TextFormField, 'Stock'), '0');
+      expect(find.textContaining('Batch DS-01'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Stock (boxes)'),
+        '0',
+      );
       await tapVisible(tester, find.text('Save changes').last);
       await go(tester, '/products/test-dates-syrup');
       await tapVisible(tester, find.text('Delete').first);
@@ -809,6 +884,9 @@ void main() {
       expect(find.text('Sells at ${qar(19)}'), findsOneWidget);
       await tester.enterText(field('Qty'), '10');
       await tester.enterText(field('Unit cost (QAR)'), '12.50');
+      await tester.enterText(field('Batch no.'), 'BN-77');
+      await pickExpiry(tester);
+      await tester.enterText(field('Delivery note no. (optional)'), 'DN-4410');
 
       // Other costs: Logistics is there; Customs from the quick-add list.
       final amounts = find.widgetWithText(TextFormField, 'Amount (QAR)');
@@ -841,6 +919,9 @@ void main() {
       final saved = _purchaseRepo.items.single;
       expect(saved.total, 150.5);
       expect(saved.items.single.quantity, 10);
+      expect(saved.items.single.batchNumber, 'BN-77');
+      expect(saved.items.single.expiry, isNotNull);
+      expect(saved.deliveryNote, 'DN-4410');
       expect(saved.lines.map((l) => l.label), [
         'Logistics',
         'Customs & duties',
@@ -854,7 +935,13 @@ void main() {
       // Deleting takes the units back out of stock.
       await go(tester, '/purchases');
       await tapVisible(tester, find.text('PUR_000001'));
-      expect(find.textContaining('10 × ${qar(12.5)}'), findsOneWidget);
+      expect(find.text('PURCHASE ORDER'), findsOneWidget);
+      expect(find.text('BN-77'), findsOneWidget);
+      expect(find.textContaining('DN-4410'), findsOneWidget);
+      await expectDownload(tester, () async {
+        await tester.tap(find.text('PDF').last);
+        await tester.pump();
+      }, '.pdf');
       await tapVisible(tester, find.text('Delete'));
       expect(
         find.textContaining('10 units will be taken back'),
@@ -1043,7 +1130,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(product.name).last);
       await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Qty'), '2');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Qty (pieces)'),
+        '2',
+      );
       await tapVisible(tester, find.text('Add to order'));
       final gross = size.price * 2;
       expect(find.text(qar(gross)), findsWidgets);
@@ -1057,7 +1147,7 @@ void main() {
       await tester.tap(find.text(product.name).last);
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Qty'),
+        find.widgetWithText(TextField, 'Qty (pieces)'),
         '${size.stock}',
       );
       await tapVisible(tester, find.text('Add to order'));
@@ -1082,8 +1172,31 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ElevatedButton, 'Apply'));
       await tester.pumpAndSettle();
-      final lineOff = roundQar(gross * 0.1);
-      expect(find.text('Discount 10%: -${qar(lineOff)}'), findsOneWidget);
+      expect(
+        find.text('Discount 10%: -${qar(roundQar(gross * 0.1))}'),
+        findsOneWidget,
+      );
+
+      // An amount on a line comes off each item: QAR 1 × 2 = QAR 2
+      await tapVisible(tester, find.text('Edit discount'));
+      await tester.tap(find.text('Amount (QAR)'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Discount per item (QAR)'),
+        '1',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Discount (QAR 1.00 each × 2)'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Apply'));
+      await tester.pumpAndSettle();
+      const lineOff = 2.0;
+      expect(
+        find.text('Discount QAR 1.00 each × 2: -${qar(2)}'),
+        findsOneWidget,
+      );
+      expect(_orderRepo.orders.first.discountMap()['lineDiscounts'], {
+        '0': {'type': 'amount', 'value': 1.0, 'perUnit': true, 'amount': 2.0},
+      });
 
       // QAR 5 off the whole order
       await tapVisible(tester, find.text('Add order discount'));
@@ -1108,8 +1221,21 @@ void main() {
       expect(find.text('-${qar(o.discountTotal)}'), findsOneWidget);
       expect(find.text(qar(o.total)), findsWidgets);
 
-      // Once paid, discounts are locked
-      await tapVisible(tester, find.text('Mark as paid'));
+      // No payment card before delivery: it is chosen as it is delivered
+      expect(find.text('Mark as paid'), findsNothing);
+      // Once delivered and paid, discounts are locked
+      await tapVisible(tester, find.text('Deliver now'));
+      expect(
+        find.text('Payment at delivery · ${qar(o.total)}'),
+        findsOneWidget,
+      );
+      await tapVisible(
+        tester,
+        find.text('Mark as Delivered · ${qar(o.total)} paid'),
+      );
+      expect(o.status, OrderStatus.delivered);
+      expect(o.paymentStatus, PaymentStatus.paid);
+      expect(find.text('Payment'), findsOneWidget, reason: 'card is back');
       expect(find.text('Add order discount'), findsNothing);
       expect(find.text('Edit discount'), findsNothing);
       expect(find.text('Total discount'), findsOneWidget);
@@ -1157,14 +1283,17 @@ void main() {
       expect(o.isCredit, isTrue);
       expect(o.credit, const CreditTerms.days(30));
       expect(o.paymentMethod, 'Credit');
-      expect(find.text('Credit · 30 days'), findsOneWidget);
-      expect(find.text('Due 30 days after delivery'), findsOneWidget);
-
-      // Delivered without taking payment first
+      // Delivered without taking payment first: the delivery box starts on
+      // credit, on the order's terms
       for (final s in OrderStatus.pipeline.skip(1)) {
-        await tapVisible(tester, find.text('Mark as ${s.label}'));
+        if (s == OrderStatus.delivered) {
+          expect(find.text('On credit, due'), findsOneWidget);
+          expect(find.text('On credit'), findsOneWidget);
+        }
+        await tapVisible(tester, find.textContaining('Mark as ${s.label}'));
       }
       expect(o.status, OrderStatus.delivered);
+      expect(find.text('Credit · 30 days'), findsOneWidget);
       expect(o.paymentStatus, PaymentStatus.pending);
       expect(o.outstanding, o.total);
       expect(o.creditDue, isNotNull);
@@ -1212,8 +1341,35 @@ void main() {
       expect(find.textContaining(o.id), findsWidgets);
       expect(find.text('Overall outstanding'), findsOneWidget);
       expect(find.textContaining('Bank Transfer · QNB-778'), findsOneWidget);
-      await exportVia(tester, 'Export', 'Download PDF', '.pdf');
-      await exportVia(tester, 'Export', 'Download Excel (.xlsx)', '.xlsx');
+      // PDF only: no Excel for statements
+      expect(find.text('Export'), findsNothing);
+      await expectDownload(
+        tester,
+        () => tapVisible(tester, find.text('Download PDF')),
+        '.pdf',
+      );
+
+      // One payment for the account, spread over its orders
+      final owing = creditAlerts(_orderRepo.orders.where((x) => x.uid == 'c1'));
+      final before = roundQar(owing.fold(0.0, (s, x) => s + x.outstanding));
+      await tapVisible(tester, find.text('Record payment'));
+      expect(find.text('How it is applied'), findsOneWidget);
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Amount received (QAR)'),
+        '5',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Part paid'), findsOneWidget);
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Record payment').last,
+      );
+      await tester.pumpAndSettle();
+      final after = roundQar(owing.fold(0.0, (s, x) => s + x.outstanding));
+      expect(after, roundQar(before - 5));
+      final lump = owing.first.settlements.last;
+      expect(lump.isLumpSumPart, isTrue);
+      expect(lump.batchTotal, 5);
+      expect(find.textContaining('part of QAR 5.00'), findsOneWidget);
 
       // Settle the rest in cash
       await go(tester, '/orders/${o.id}');
@@ -1225,6 +1381,217 @@ void main() {
       expect(o.outstanding, 0);
       expect(o.paymentStatus, PaymentStatus.paid);
       expect(find.text('Record payment'), findsNothing);
+    });
+  }
+
+  for (final entry in {
+    'mobile': sizes['mobile']!,
+    'desktop': sizes['desktop']!,
+  }.entries) {
+    testWidgets('${entry.key}: return, delete, stock, warehouses, promotions', (
+      tester,
+    ) async {
+      await pumpApp(tester, entry.value);
+
+      // Return one item of a delivered order, then the rest
+      final delivered = _orderRepo.orders.firstWhere(
+        (o) => o.status == OrderStatus.delivered && o.itemCount >= 2,
+      );
+      final total = delivered.total;
+      await go(tester, '/orders/${delivered.id}');
+      await tapVisible(tester, find.text('Return items'));
+      expect(find.text('Return items from ${delivered.id}'), findsOneWidget);
+      expect(find.text('Choose the items above.'), findsOneWidget);
+      expect(
+        tester.widget<ElevatedButton>(elevated('Return items')).onPressed,
+        isNull,
+      );
+      await tapVisible(
+        tester,
+        find.byTooltip('More ${delivered.lines.first.name}').first,
+      );
+      expect(
+        find.text(delivered.stockDeducted ? 'Back into stock' : 'Stock'),
+        findsWidgets,
+      );
+      expect(
+        find.textContaining('Sales and profit go down by'),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Reason for the return *'),
+        'Damaged in transit',
+      );
+      await tapVisible(tester, find.byType(Checkbox));
+      await tapVisible(tester, elevated('Return 1 item'));
+      await tester.pumpAndSettle();
+      expect(delivered.status, OrderStatus.delivered);
+      expect(delivered.returnedQty(0), 1);
+      expect(delivered.netTotal, lessThan(total));
+      expect(find.text('Partly returned'), findsOneWidget);
+      expect(find.text('Reason: Damaged in transit'), findsOneWidget);
+
+      await tapVisible(tester, find.text('Return items'));
+      await tapVisible(tester, find.text('Return everything'));
+      final rest = delivered.keptItemCount;
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Reason for the return *'),
+        'Customer refused the rest',
+      );
+      await tapVisible(tester, find.byType(Checkbox));
+      await tapVisible(
+        tester,
+        elevated('Return $rest ${rest == 1 ? 'item' : 'items'}'),
+      );
+      await tester.pumpAndSettle();
+      expect(delivered.status, OrderStatus.returned);
+      expect(delivered.netTotal, 0);
+      expect(find.text('Return items'), findsNothing);
+
+      await go(tester, '/returns');
+      expect(find.textContaining(delivered.id), findsWidgets);
+      await go(tester, '/orders?status=all');
+      expect(find.text(delivered.id), findsNothing);
+
+      // A pay-now order on its way: part paid at delivery, rest on credit
+      final onWay = _orderRepo.orders.firstWhere(
+        (o) =>
+            o.status == OrderStatus.outForDelivery &&
+            !o.isCredit &&
+            o.paymentStatus == PaymentStatus.pending,
+      );
+      final owed = onWay.netTotal;
+      final half = roundQar(owed / 2);
+      await go(tester, '/orders/${onWay.id}');
+      expect(find.text('Payment at delivery · ${qar(owed)}'), findsOneWidget);
+      await tapVisible(tester, find.text('Part paid'));
+      expect(find.text('Rest on credit, due'), findsOneWidget);
+      final deliverButton = find
+          .ancestor(
+            of: find.textContaining('Mark as Delivered'),
+            matching: find.byWidgetPredicate((w) => w is ElevatedButton),
+          )
+          .last;
+      expect(
+        tester.widget<ElevatedButton>(deliverButton).onPressed,
+        isNull,
+        reason: 'needs the amount paid now',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Amount paid now (QAR)'),
+        '$owed',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('That is the whole amount: choose Paid in full'),
+        findsOneWidget,
+      );
+      // Terms first, amount last: typing alone enables the button
+      await tapVisible(tester, find.text('45 days'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Amount paid now (QAR)'),
+        '$half',
+      );
+      await tester.pump();
+      expect(tester.widget<ElevatedButton>(deliverButton).onPressed, isNotNull);
+      final due = DateUtils.dateOnly(referenceNow)
+          .add(const Duration(days: 45));
+      expect(find.text('On credit'), findsOneWidget);
+      expect(find.text(qar(roundQar(owed - half))), findsWidgets);
+      expect(find.text(formatDate(due)), findsOneWidget);
+      expect(
+        find.text(
+          'Mark as Delivered · ${qar(half)} paid + '
+          '${qar(roundQar(owed - half))} credit',
+        ),
+        findsOneWidget,
+      );
+      await tapVisible(tester, deliverButton);
+      expect(onWay.status, OrderStatus.delivered);
+      expect(onWay.isCredit, isTrue);
+      expect(onWay.credit, const CreditTerms.days(45));
+      expect(onWay.settlements.single.amount, half);
+      expect(onWay.settlements.single.atDelivery, isTrue);
+      expect(onWay.outstanding, roundQar(owed - half));
+      expect(_orderRepo.paymentsSaved, contains(onWay.id));
+      expect(find.textContaining('on credit until'), findsOneWidget);
+      // A receipt for the money taken at delivery
+      expect(find.text('Receipts'), findsOneWidget);
+      expect(onWay.receipts.single.balanceAfter, roundQar(owed - half));
+      await expectDownload(
+        tester,
+        () => tapVisible(tester, find.text('Receipt')),
+        '.pdf',
+      );
+      // The invoice spells it out
+      await tapVisible(tester, find.text('View invoice'));
+      expect(find.text('Paid at delivery (Cash)'), findsOneWidget);
+      expect(find.text('Balance on credit'), findsOneWidget);
+      expect(find.text('Due by'), findsOneWidget);
+      expect(find.textContaining('paid at delivery. QAR'), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+
+      // Delete an open order, with the reason
+      final open = _orderRepo.orders.firstWhere(
+        (o) => o.status == OrderStatus.placed,
+      );
+      await go(tester, '/orders/${open.id}');
+      await tapVisible(tester, find.text('Delete order'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Reason for deleting *'),
+        'Customer ordered twice',
+      );
+      await tapVisible(tester, find.byType(Checkbox));
+      await tapVisible(tester, elevated('Delete order'));
+      expect(_orderRepo.orders.where((o) => o.id == open.id), isEmpty);
+      await go(tester, '/orders/deleted');
+      expect(find.text('Customer ordered twice'), findsOneWidget);
+
+      // Warehouses, then the stock page
+      await go(tester, '/warehouses');
+      await tapVisible(tester, find.text('Add warehouse'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Name *'),
+        'Main warehouse',
+      );
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Main warehouse'), findsWidgets);
+
+      await go(tester, '/stock');
+      expect(find.text('Units in stock'), findsOneWidget);
+      expect(find.textContaining('No batch'), findsWidgets);
+      await exportVia(tester, 'Export', 'Download Excel (.xlsx)', '.xlsx');
+
+      // Promotions
+      await go(tester, '/promotions');
+      expect(find.text('No promotions yet'), findsOneWidget);
+      await tapVisible(tester, find.text('Add promotion'));
+      _images.next = [photo('ramadan.png')];
+      await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Upload'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(_images.uploaded.last),
+        findsOneWidget,
+        reason: 'the upload fills in the URL',
+      );
+      expect(_images.uploaded.last, contains('/images/promotions/'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Headline'),
+        'Ramadan offers',
+      );
+      expect(find.text('Button (optional)'), findsNothing);
+      expect(find.text('Button link'), findsNothing);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(ElevatedButton, 'Add promotion').last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Ramadan offers'), findsWidgets);
+      expect(find.text('Showing'), findsOneWidget);
+      await tapVisible(tester, find.text('Hide'));
+      expect(find.text('Hidden'), findsOneWidget);
     });
   }
 }

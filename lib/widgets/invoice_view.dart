@@ -68,7 +68,7 @@ class InvoiceView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final o = order;
-    final cancelled = o.status == OrderStatus.cancelled;
+    final cancelled = o.status.isVoid;
     final narrow = MediaQuery.sizeOf(context).width < 600;
 
     Widget block(String title, List<String> lines) => Column(
@@ -211,7 +211,9 @@ class InvoiceView extends StatelessWidget {
                       ),
                       if (o.lineDiscounts[i] case final d?)
                         Text(
-                          'Discount ${d.label}: -${qar(o.lineDiscountAmount(i))}',
+                          'Discount ${d.label}'
+                          '${d.perUnit ? ' × ${l.quantity}' : ''}: '
+                          '-${qar(o.lineDiscountAmount(i))}',
                           style: AppText.sans(
                             12,
                             weight: FontWeight.w600,
@@ -222,7 +224,7 @@ class InvoiceView extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${l.quantity} × ${qar(l.unitPrice)}',
+                  '${l.quantityText} × ${qar(l.unitPrice)}',
                   style: AppText.sans(13, color: AppColors.textSecondary),
                 ),
                 const SizedBox(width: 16),
@@ -262,8 +264,14 @@ class InvoiceView extends StatelessWidget {
         const SizedBox(height: 18),
         Text(
           cancelled
-              ? 'This order was cancelled. No amount is due.'
-              : 'Thank you for shopping with AFLAH. Questions? Write to ${Company.email}.',
+              ? (o.status == OrderStatus.returned
+                    ? 'This order was returned. No amount is due.'
+                    : 'This order was cancelled. No amount is due.')
+              : [
+                  if (o.isCredit && o.balance > 0)
+                    creditNote(o, formatShortDate),
+                  'Thank you for shopping with AFLAH. Questions? Write to ${Company.email}.',
+                ].join('\n'),
           style: AppText.sans(12.5, color: AppColors.textSecondary),
         ),
       ],

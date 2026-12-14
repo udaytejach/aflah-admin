@@ -1,3 +1,7 @@
+import 'batch.dart';
+
+export 'batch.dart';
+
 /// Sub-categories used in the product list.
 const subcategories = ['Organic', 'General Grocery'];
 
@@ -10,28 +14,49 @@ class ProductVariant {
   String sku;
   int stock;
 
+  /// Where the stock came from, with expiry dates. Their quantities add up
+  /// to [stock], less any units from before batches were recorded.
+  List<StockBatch> batches;
+
   ProductVariant({
     required this.label,
     required this.price,
     required this.sku,
     required this.stock,
-  });
+    List<StockBatch>? batches,
+  }) : batches = batches ?? [];
 
   factory ProductVariant.fromMap(Map<String, dynamic> m) => ProductVariant(
     label: (m['label'] as String?) ?? '',
     price: ((m['price'] as num?) ?? 0).toDouble(),
     sku: (m['sku'] as String?) ?? '',
     stock: ((m['stock'] as num?) ?? 0).toInt(),
+    batches: [
+      for (final b in (m['batches'] as List?) ?? const [])
+        StockBatch.fromMap(Map<String, dynamic>.from(b as Map)),
+    ],
   );
 
-  ProductVariant copy() =>
-      ProductVariant(label: label, price: price, sku: sku, stock: stock);
+  ProductVariant copy() => ProductVariant(
+    label: label,
+    price: price,
+    sku: sku,
+    stock: stock,
+    batches: [for (final b in batches) b.copy()],
+  );
+
+  /// Batches, earliest expiry first.
+  List<StockBatch> get batchesByExpiry => BatchedStock(stock, batches).byExpiry;
+
+  /// Units from before batches were recorded.
+  int get unbatched => BatchedStock(stock, batches).unbatched;
 
   Map<String, Object?> toMap() => {
     'label': label,
     'price': price,
     'sku': sku,
     'stock': stock,
+    'batches': [for (final b in batches) b.toMap()],
   };
 }
 
@@ -69,7 +94,11 @@ class Product {
     this.isActive = true,
     this.tags = const [],
     this.sortOrder = 0,
+    this.unit = SaleUnit.piece,
   });
+
+  /// Sold by the piece or by the box.
+  SaleUnit unit;
 
   /// Position in the store's "Featured" order.
   int sortOrder;
@@ -93,6 +122,7 @@ class Product {
     isActive: (m['isActive'] as bool?) ?? true,
     tags: [for (final t in (m['tags'] as List?) ?? const []) '$t'],
     sortOrder: ((m['sortOrder'] as num?) ?? 0).toInt(),
+    unit: SaleUnit.parse(m['unit']),
   );
 
   int get totalStock => variants.fold(0, (s, v) => s + v.stock);
@@ -129,6 +159,7 @@ class Product {
     isActive: isActive,
     tags: [...tags],
     sortOrder: sortOrder,
+    unit: unit,
   );
 
   Map<String, Object?> toMap() => {
@@ -147,5 +178,6 @@ class Product {
     'isActive': isActive,
     'tags': tags,
     'sortOrder': sortOrder,
+    'unit': unit.name,
   };
 }

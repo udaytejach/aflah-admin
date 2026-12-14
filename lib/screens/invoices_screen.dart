@@ -61,7 +61,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     final q = _query.trim().toLowerCase();
     final list = store.orders.where((o) {
       if (_month != 'all' && _key(o.placedOn) != _month) return false;
-      if (_payment == 'void' && o.status != OrderStatus.cancelled) return false;
+      if (_payment == 'void' && !o.status.isVoid) return false;
       if (_payment != 'all' &&
           _payment != 'void' &&
           o.paymentStatus.name != _payment) {
@@ -74,11 +74,11 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
     }).toList();
     final pageItems = list.skip(_page * _pageSize).take(_pageSize).toList();
     final selected = list.where((o) => _selected.contains(o.id)).toList();
-    final issued = list.where((o) => o.status != OrderStatus.cancelled);
-    final billed = issued.fold<double>(0, (s, o) => s + o.total);
+    final issued = list.where((o) => !o.status.isVoid);
+    final billed = issued.fold<double>(0, (s, o) => s + o.netTotal);
     final outstanding = issued
         .where((o) => o.paymentStatus == PaymentStatus.pending)
-        .fold<double>(0, (s, o) => s + o.total);
+        .fold<double>(0, (s, o) => s + o.balance);
     final period = _month == 'all' ? 'All months' : _monthLabel(_month);
 
     return PageBody(
@@ -253,7 +253,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
               ),
               TableCol(
                 'Status',
-                (o) => o.status == OrderStatus.cancelled
+                (o) => o.status.isVoid
                     ? const StatusChip(
                         'Void',
                         AppColors.textSecondary,
@@ -312,7 +312,7 @@ class _InvoicesScreenState extends State<InvoicesScreen> {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      o.status == OrderStatus.cancelled
+                      o.status.isVoid
                           ? const StatusChip(
                               'Void',
                               AppColors.textSecondary,

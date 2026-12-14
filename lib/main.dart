@@ -6,10 +6,16 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'firebase_options.dart';
+import 'services/image_storage.dart';
+import 'data/content_repository.dart';
 import 'data/repositories.dart';
 import 'data/user_repository.dart';
 import 'screens/categories_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/deleted_orders_screen.dart';
+import 'screens/returns_screen.dart';
+import 'screens/stock_screen.dart';
+import 'screens/warehouses_screen.dart';
 import 'screens/invoices_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/new_order_screen.dart';
@@ -26,6 +32,7 @@ import 'screens/settings_screen.dart';
 import 'screens/users_screen.dart';
 import 'state/auth_store.dart';
 import 'state/catalog_store.dart';
+import 'state/content_store.dart';
 import 'state/order_store.dart';
 import 'state/settings_store.dart';
 import 'state/user_store.dart';
@@ -38,6 +45,7 @@ import 'data/purchase_repository.dart';
 import 'screens/purchases_screen.dart';
 import 'screens/purchase_form_screen.dart';
 import 'screens/profit_screen.dart';
+import 'screens/promotions_screen.dart';
 import 'widgets/shell.dart';
 
 Future<void> main() async {
@@ -64,6 +72,8 @@ Future<void> main() async {
       settings: settings,
       feedback: FeedbackStore(FirestoreFeedbackRepository(), auth),
       purchases: PurchaseStore(FirestorePurchaseRepository(), auth),
+      content: ContentStore(FirestoreContentRepository(), auth),
+      images: FirebaseImageStorage(),
     ),
   );
 }
@@ -78,7 +88,15 @@ class AflahAdminApp extends StatefulWidget {
     required this.settings,
     required this.feedback,
     required this.purchases,
+    this.content,
+    this.images,
   });
+
+  /// Where uploaded images go; pretend uploads when not given (tests).
+  final ImageStorage? images;
+
+  /// Promotions and warehouses; in memory when not given (tests).
+  final ContentStore? content;
 
   final AuthStore auth;
   final UserStore users;
@@ -108,6 +126,9 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
   late final _settings = widget.settings;
   late final _auth = widget.auth;
   late final _users = widget.users;
+  late final _content =
+      widget.content ?? ContentStore(MemoryContentRepository(), _auth);
+  late final _images = widget.images ?? MemoryImageStorage();
   late final GoRouter _router = _buildRouter();
 
   GoRouter _buildRouter() {
@@ -144,6 +165,26 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
             GoRoute(
               path: '/orders/new',
               pageBuilder: (c, s) => page(s, const NewOrderScreen()),
+            ),
+            GoRoute(
+              path: '/orders/deleted',
+              pageBuilder: (c, s) => page(s, const DeletedOrdersScreen()),
+            ),
+            GoRoute(
+              path: '/stock',
+              pageBuilder: (c, s) => page(s, const StockScreen()),
+            ),
+            GoRoute(
+              path: '/warehouses',
+              pageBuilder: (c, s) => page(s, const WarehousesScreen()),
+            ),
+            GoRoute(
+              path: '/promotions',
+              pageBuilder: (c, s) => page(s, const PromotionsScreen()),
+            ),
+            GoRoute(
+              path: '/returns',
+              pageBuilder: (c, s) => page(s, const ReturnsScreen()),
             ),
             GoRoute(
               path: '/orders/:id',
@@ -262,6 +303,8 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
         ChangeNotifierProvider.value(value: _settings),
         ChangeNotifierProvider.value(value: widget.feedback),
         ChangeNotifierProvider.value(value: widget.purchases),
+        ChangeNotifierProvider.value(value: _content),
+        Provider<ImageStorage>.value(value: _images),
       ],
       child: MaterialApp.router(
         title: 'AFLAH Admin',

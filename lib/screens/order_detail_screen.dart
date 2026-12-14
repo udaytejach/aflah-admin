@@ -9,8 +9,10 @@ import '../state/order_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/credit_widgets.dart';
+import '../widgets/delivery_payment.dart';
 import '../widgets/discounts.dart';
 import '../widgets/invoice_view.dart';
+import '../widgets/order_void_dialogs.dart';
 import 'not_found_screen.dart';
 
 class OrderDetailScreen extends StatelessWidget {
@@ -54,11 +56,22 @@ class OrderDetailScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
         ],
-        _StatusPanel(key: ValueKey('${o.id}-${o.status}'), order: o),
+        if (o.status != OrderStatus.returned)
+          _StatusPanel(key: ValueKey('${o.id}-${o.status}'), order: o),
+        if (o.hasReturns) ...[
+          if (o.status != OrderStatus.returned) const SizedBox(height: 16),
+          _ReturnsPanel(order: o),
+        ],
+        // Until delivery, how it is paid is chosen in the status panel.
+        if (o.status == OrderStatus.delivered ||
+            o.status.isVoid ||
+            o.paymentStatus != PaymentStatus.pending ||
+            o.settlements.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _PaymentPanel(order: o),
+        ],
         const SizedBox(height: 16),
         _CustomerPanel(order: o),
-        const SizedBox(height: 16),
-        _PaymentPanel(order: o),
         const SizedBox(height: 16),
         _NotePanel(key: ValueKey('note-${o.id}'), order: o),
       ],
@@ -69,9 +82,13 @@ class OrderDetailScreen extends StatelessWidget {
         Align(
           alignment: Alignment.centerLeft,
           child: TextButton.icon(
-            onPressed: () => context.go('/orders'),
+            onPressed: () => context.go(
+              o.status == OrderStatus.returned ? '/returns' : '/orders',
+            ),
             icon: const Icon(LucideIcons.arrowLeft, size: 16),
-            label: const Text('All orders'),
+            label: Text(
+              o.status == OrderStatus.returned ? 'All returns' : 'All orders',
+            ),
           ),
         ),
         const SizedBox(height: 6),
@@ -96,6 +113,31 @@ class OrderDetailScreen extends StatelessWidget {
               icon: const Icon(LucideIcons.packageCheck, size: 17),
               label: const Text('Packing slip'),
             ),
+            if (OrderStore.returnBlocked(o) == null)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: const BorderSide(color: AppColors.error),
+                ),
+                onPressed: () => showReturnOrderDialog(context, o),
+                icon: const Icon(LucideIcons.undo2, size: 17),
+                label: const Text('Return items'),
+              ),
+            if (OrderStore.deleteBlocked(o) == null)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: const BorderSide(color: AppColors.error),
+                ),
+                onPressed: () async {
+                  final router = GoRouter.of(context);
+                  if (await showDeleteOrderDialog(context, o)) {
+                    router.go('/orders');
+                  }
+                },
+                icon: const Icon(LucideIcons.trash2, size: 17),
+                label: const Text('Delete order'),
+              ),
           ],
         ),
         LayoutBuilder(
@@ -126,9 +168,10 @@ class _ItemsPanel extends StatelessWidget {
       context,
       title: 'Discount on ${l.name}',
       subtitle:
-          '${l.variant} · ${l.quantity} × ${qar(l.unitPrice)}. '
-          'Taken off this line.',
+          '${l.variant} · ${l.quantityText} × ${qar(l.unitPrice)}. '
+          'A percentage comes off the line; an amount comes off each item.',
       base: l.total,
+      units: l.quantity,
       current: o.lineDiscounts[i],
     );
     if (choice == null || !context.mounted) return;
@@ -211,15 +254,26 @@ class _ItemsPanel extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          '${l.quantity} × ${qar(l.unitPrice)}',
+                          '${l.quantityText} × ${qar(l.unitPrice)}',
                           style: AppText.sans(
                             12.5,
                             color: AppColors.textSecondary,
                           ),
                         ),
+                        if (o.returnedQty(i) > 0)
+                          Text(
+                            '${l.unit.count(o.returnedQty(i))} returned'
+                            '${o.keptQty(i) > 0 ? ' · ${o.keptQty(i)} kept' : ''}',
+                            style: AppText.sans(
+                              12.5,
+                              weight: FontWeight.w600,
+                              color: AppColors.error,
+                            ),
+                          ),
                         if (o.lineDiscounts[i] case final d?)
                           Text(
-                            'Discount ${d.label}: '
+                            'Discount ${d.label}'
+                            '${d.perUnit ? ' × ${l.quantity}' : ''}: '
                             '-${qar(o.lineDiscountAmount(i))}',
                             style: AppText.sans(
                               12.5,
@@ -375,16 +429,33 @@ class _StatusPanel extends StatefulWidget {
 }
 
 class _StatusPanelState extends State<_StatusPanel> {
-  late OrderStatus _status = widget.order.status;
   final _note = TextEditingController();
-  bool _paymentReceived = false;
+  late final _payment = DeliveryPaymentDraft(widget.order);
 
-  /// Delivering is held until the payment is confirmed.
-  bool _blocked(OrderStatus s) =>
-      OrderStore.needsPayment(widget.order, s) && !_paymentReceived;
+  /// Delivering straight away, skipping the steps in between.
+  bool _deliverNow = false;
+
+  /// How it is paid is chosen as it is delivered, unless that is settled.
+  bool get _asksPayment {
+    final o = widget.order;
+    return o.status != OrderStatus.delivered &&
+        !o.status.isVoid &&
+        o.paymentStatus == PaymentStatus.pending &&
+        o.settlements.isEmpty;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _payment.addListener(_rebuild);
+  }
+
+  void _rebuild() => setState(() {});
 
   @override
   void dispose() {
+    _payment.removeListener(_rebuild);
+    _payment.dispose();
     _note.dispose();
     super.dispose();
   }
@@ -392,119 +463,348 @@ class _StatusPanelState extends State<_StatusPanel> {
   OrderStatus? get _next {
     final o = widget.order;
     if (!o.status.isOpen) return null;
-    final i = OrderStatus.pipeline.indexOf(o.status);
-    return OrderStatus.pipeline[i + 1];
+    return OrderStatus.pipeline[OrderStatus.pipeline.indexOf(o.status) + 1];
   }
 
-  Future<void> _apply(OrderStatus s) async {
+  OrderStatus? get _previous {
     final o = widget.order;
-    if (s == o.status) {
-      showToast(
-        context,
-        'Order is already "${s.label}"',
-        icon: LucideIcons.info,
-      );
-      return;
-    }
-    if (s == OrderStatus.cancelled) {
-      final ok = await confirmDialog(
-        context,
-        title: 'Cancel order ${o.id}?',
-        message: o.paymentStatus == PaymentStatus.paid
-            ? 'The customer paid online, so the payment will be marked as refunded.'
-            : 'The order will be cancelled and its invoice voided.',
-        confirmLabel: 'Cancel order',
-      );
-      if (!ok || !mounted) return;
-    }
+    if (!o.status.isOpen) return null;
+    final i = OrderStatus.pipeline.indexOf(o.status);
+    return i > 0 ? OrderStatus.pipeline[i - 1] : null;
+  }
+
+  Future<void> _cancel() async {
+    final o = widget.order;
+    final ok = await confirmDialog(
+      context,
+      title: 'Cancel order ${o.id}?',
+      message: o.paymentStatus == PaymentStatus.paid
+          ? 'The payment will be marked as refunded, and the invoice voided.'
+          : 'The order will be cancelled and its invoice voided.',
+      confirmLabel: 'Cancel order',
+    );
+    if (!ok || !mounted) return;
+    context.read<OrderStore>().updateStatus(
+      o,
+      OrderStatus.cancelled,
+      note: _note.text.trim(),
+    );
+    showToast(context, '${o.id} cancelled');
+  }
+
+  void _move(OrderStatus s) {
+    final o = widget.order;
     final ok = context.read<OrderStore>().updateStatus(
       o,
       s,
       note: _note.text.trim(),
-      paymentReceived: _paymentReceived,
     );
+    _note.clear();
     showToast(
       context,
-      ok
-          ? '${o.id} marked as ${s.label}'
-          : 'Tick "Payment received" before marking it delivered',
+      ok ? '${o.id} marked as ${s.label}' : 'Could not change the status',
       icon: ok ? null : LucideIcons.info,
     );
   }
 
+  void _deliver() {
+    final o = widget.order;
+    final store = context.read<OrderStore>();
+    if (!_asksPayment) {
+      _move(OrderStatus.delivered);
+      return;
+    }
+    final p = _payment;
+    final String? err;
+    try {
+      err = store.deliver(
+        o,
+        pay: p.pay,
+        paidNow: p.amount,
+        mode: p.mode,
+        terms: p.pay == DeliveryPay.full ? null : p.terms,
+        reference: p.reference.text,
+        note: _note.text,
+      );
+    } catch (e) {
+      // Never leave the button doing nothing: say what went wrong.
+      showToast(
+        context,
+        'Could not deliver ${o.id}: $e',
+        icon: LucideIcons.circleAlert,
+      );
+      return;
+    }
+    showToast(
+      context,
+      err ??
+          switch (p.pay) {
+            DeliveryPay.full => '${o.id} delivered and paid in full',
+            DeliveryPay.part =>
+              '${o.id} delivered · ${qar(o.paid)} paid, ${qar(o.balance)} '
+                  'on credit until ${formatShortDate(o.creditDue!)}',
+            DeliveryPay.credit =>
+              '${o.id} delivered · ${qar(o.balance)} on credit until '
+                  '${formatShortDate(o.creditDue!)}',
+          },
+      icon: err == null ? null : LucideIcons.info,
+    );
+  }
+
+  /// The delivery button says what will happen.
+  String _deliverLabel() {
+    if (!_asksPayment) return 'Mark as Delivered';
+    final (now, credit) = _payment.split(widget.order.netTotal);
+    return switch (_payment.pay) {
+      DeliveryPay.full => 'Mark as Delivered · ${qar(now)} paid',
+      DeliveryPay.part =>
+        now <= 0 || credit <= 0
+            ? 'Mark as Delivered'
+            : 'Mark as Delivered · ${qar(now)} paid + ${qar(credit)} credit',
+      DeliveryPay.credit => 'Mark as Delivered · ${qar(credit)} on credit',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
-    final next = _next;
     final o = widget.order;
-    final askPayment =
-        OrderStore.needsPayment(o, OrderStatus.delivered) &&
-        (next == OrderStatus.delivered || _status == OrderStatus.delivered);
+    final next = _next;
+    final previous = _previous;
+    final delivering = next == OrderStatus.delivered || _deliverNow;
+    final blocked =
+        (delivering && _asksPayment && _payment.problem(o.netTotal) != null);
+
+    final note = TextField(
+      controller: _note,
+      decoration: const InputDecoration(
+        labelText: 'Note (optional)',
+        hintText: 'e.g. Driver Ahmed, slot 4–6 PM',
+      ),
+    );
+
     return Panel(
-      title: 'Update status',
+      title: 'Order progress',
+      trailing: StatusChip(o.status.label, o.status.color),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (askPayment) ...[
-            CheckboxListTile(
-              value: _paymentReceived,
-              onChanged: (v) => setState(() => _paymentReceived = v ?? false),
-              controlAffinity: ListTileControlAffinity.leading,
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Payment received'),
-              subtitle: Text(
-                '${o.paymentMethod.isEmpty ? 'Payment' : o.paymentMethod} · '
-                '${qar(o.total)}. Needed before delivery.',
+          _ProgressSteps(
+            order: o,
+            target: delivering ? OrderStatus.delivered : next,
+          ),
+          const SizedBox(height: 16),
+          if (next == null)
+            Text(switch (o.status) {
+              OrderStatus.delivered =>
+                'Delivered${o.deliveredAt == null ? '' : ' on ${formatDateTime(o.deliveredAt!)}'}. '
+                    'Payments are below; use Return items if goods come back.',
+              OrderStatus.cancelled => 'This order was cancelled.',
+              _ => 'This order was returned.',
+            }, style: AppText.sans(13, color: AppColors.textSecondary))
+          else ...[
+            if (delivering && _asksPayment) ...[
+              DeliveryPaymentForm(
+                order: o,
+                draft: _payment,
+                today: context.read<OrderStore>().today,
               ),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (next != null) ...[
+              const SizedBox(height: 12),
+            ],
+            note,
+            const SizedBox(height: 12),
             SizedBox(
-              height: 48,
+              height: 50,
               child: ElevatedButton.icon(
-                onPressed: _blocked(next) ? null : () => _apply(next),
-                icon: const Icon(LucideIcons.arrowRight, size: 17),
-                label: Text('Mark as ${next.label}'),
+                onPressed: blocked
+                    ? null
+                    : delivering
+                    ? _deliver
+                    : () => _move(next),
+                icon: Icon(
+                  delivering
+                      ? LucideIcons.packageCheck
+                      : LucideIcons.arrowRight,
+                  size: 18,
+                ),
+                label: Text(
+                  delivering ? _deliverLabel() : 'Mark as ${next.label}',
+                  textAlign: TextAlign.center,
+                ),
               ),
             ),
-            const SizedBox(height: 14),
-            Text(
-              'Or set any status',
-              style: AppText.sans(12.5, color: AppColors.textSecondary),
+            const SizedBox(height: 6),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [
+                if (next != OrderStatus.delivered)
+                  TextButton.icon(
+                    onPressed: () => setState(() => _deliverNow = !_deliverNow),
+                    icon: Icon(
+                      _deliverNow ? LucideIcons.undo2 : LucideIcons.fastForward,
+                      size: 15,
+                    ),
+                    label: Text(
+                      _deliverNow
+                          ? 'Not yet: mark as ${next.label}'
+                          : 'Deliver now',
+                    ),
+                  ),
+                if (previous != null)
+                  TextButton.icon(
+                    onPressed: () => _move(previous),
+                    icon: const Icon(LucideIcons.arrowLeft, size: 15),
+                    label: Text('Move back to ${previous.label}'),
+                  ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(foregroundColor: AppColors.error),
+                  onPressed: _cancel,
+                  icon: const Icon(LucideIcons.circleX, size: 15),
+                  label: const Text('Cancel order'),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
           ],
-          DropdownButtonFormField<OrderStatus>(
-            isExpanded: true,
-            initialValue: _status,
-            decoration: const InputDecoration(labelText: 'Status'),
-            items: [
-              for (final s in OrderStatus.values)
-                DropdownMenuItem(
-                  value: s,
-                  child: Row(
-                    children: [
-                      Icon(Icons.circle, size: 10, color: s.color),
-                      const SizedBox(width: 8),
-                      Text(s.label),
-                    ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Placed → Packed → Out for delivery → Delivered, ticked off as it goes.
+class _ProgressSteps extends StatelessWidget {
+  const _ProgressSteps({required this.order, required this.target});
+  final Order order;
+
+  /// The step the main button moves to, highlighted.
+  final OrderStatus? target;
+
+  @override
+  Widget build(BuildContext context) {
+    const steps = OrderStatus.pipeline;
+    final voided = order.status.isVoid;
+    final at = voided ? -1 : steps.indexOf(order.status);
+    return Row(
+      children: [
+        for (final (i, s) in steps.indexed) ...[
+          if (i > 0)
+            Expanded(
+              child: Container(
+                height: 2,
+                margin: const EdgeInsets.only(bottom: 18),
+                color: i <= at ? AppColors.primary : AppColors.border,
+              ),
+            ),
+          Column(
+            children: [
+              Container(
+                width: 26,
+                height: 26,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: i <= at ? AppColors.primary : Colors.white,
+                  border: Border.all(
+                    color: i <= at || s == target
+                        ? AppColors.primary
+                        : AppColors.border,
+                    width: s == target ? 2 : 1,
                   ),
                 ),
+                child: i <= at
+                    ? const Icon(
+                        LucideIcons.check,
+                        size: 14,
+                        color: Colors.white,
+                      )
+                    : Text(
+                        '${i + 1}',
+                        style: AppText.sans(
+                          11.5,
+                          weight: FontWeight.w700,
+                          color: s == target
+                              ? AppColors.primary
+                              : AppColors.textSecondary,
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                switch (s) {
+                  OrderStatus.placed => 'Placed',
+                  OrderStatus.packed => 'Packed',
+                  OrderStatus.outForDelivery => 'On the way',
+                  _ => 'Delivered',
+                },
+                style: AppText.sans(
+                  11,
+                  weight: i == at || s == target
+                      ? FontWeight.w700
+                      : FontWeight.w400,
+                  color: i <= at || s == target
+                      ? AppColors.textPrimary
+                      : AppColors.textSecondary,
+                ),
+              ),
             ],
-            onChanged: (v) => setState(() => _status = v ?? _status),
           ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _note,
-            decoration: const InputDecoration(
-              labelText: 'Note (optional)',
-              hintText: 'e.g. Driver Ahmed, slot 4–6 PM',
+        ],
+      ],
+    );
+  }
+}
+
+/// Every return on the order: what came back, why, and the money.
+class _ReturnsPanel extends StatelessWidget {
+  const _ReturnsPanel({required this.order});
+  final Order order;
+
+  @override
+  Widget build(BuildContext context) {
+    final o = order;
+    final returned = o.status == OrderStatus.returned;
+    return Panel(
+      title: returned ? 'Returned' : 'Returns',
+      trailing: returned
+          ? StatusChip(o.status.label, o.status.color)
+          : StatusChip('Partly returned', OrderStatus.returned.color),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final r in o.returns.reversed) ...[
+            Text(
+              '${formatDateTime(r.at)}${r.by.isEmpty ? '' : ' · ${r.by}'}',
+              style: AppText.sans(12.5, color: AppColors.textSecondary),
             ),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton(
-            onPressed: _blocked(_status) ? null : () => _apply(_status),
-            child: const Text('Save status'),
+            const SizedBox(height: 4),
+            for (final item in r.items)
+              Text(
+                '${o.lines[item.line].unit.count(item.qty)} · '
+                '${o.lines[item.line].name} (${o.lines[item.line].variant})',
+                style: AppText.sans(13.5, weight: FontWeight.w600),
+              ),
+            const SizedBox(height: 4),
+            Text('Reason: ${r.reason}', style: AppText.sans(13, height: 1.4)),
+            Text(
+              'Worth ${qar(r.value)}'
+              '${r.refund > 0 ? ' · refund ${qar(r.refund)}' : ' · nothing refunded'}',
+              style: AppText.sans(
+                13,
+                weight: FontWeight.w600,
+                color: r.refund > 0 ? AppColors.error : AppColors.textPrimary,
+              ),
+            ),
+            const Divider(height: 22),
+          ],
+          Text(
+            returned
+                ? 'Everything is back in stock, and the order no longer '
+                      'counts in sales, profit or what the customer owes.'
+                : 'Returned items are back in stock and no longer count in '
+                      'sales, profit or what the customer owes. The rest '
+                      'stays a sale.',
+            style: AppText.sans(12.5, color: AppColors.textSecondary),
           ),
         ],
       ),
@@ -565,7 +865,7 @@ class _PaymentPanel extends StatelessWidget {
     final store = context.read<OrderStore>();
     final now = context.watch<OrderStore>().today;
     final canChange =
-        o.status != OrderStatus.cancelled &&
+        !o.status.isVoid &&
         o.paymentStatus == PaymentStatus.pending &&
         o.settlements.isEmpty &&
         (o.status != OrderStatus.delivered || o.isCredit);
@@ -633,7 +933,8 @@ class _PaymentPanel extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 10),
-            row('Order total', qar(o.total)),
+            row('Order total', qar(o.netTotal)),
+            if (o.refunded > 0) row('Refunded', '-${qar(o.refunded)}'),
             row('Received', qar(o.paid)),
             row(
               o.status == OrderStatus.delivered
@@ -651,15 +952,29 @@ class _PaymentPanel extends StatelessWidget {
               ),
               SettlementList(
                 order: o,
-                onRemove: o.status == OrderStatus.cancelled
+                onRemove: o.status.isVoid
                     ? null
                     : (x) async {
+                        final others = x.isLumpSumPart
+                            ? store
+                                  .lumpSumParts(x.batchId)
+                                  .map((p) => p.$1.id)
+                                  .where((id) => id != o.id)
+                                  .toList()
+                            : const <String>[];
                         final ok = await confirmDialog(
                           context,
-                          title: 'Remove ${qar(x.amount)} payment?',
-                          message:
-                              'Use this only for a payment recorded by '
-                              'mistake. The amount becomes due again.',
+                          title: others.isEmpty
+                              ? 'Remove ${qar(x.amount)} payment?'
+                              : 'Remove the ${qar(x.batchTotal)} payment?',
+                          message: others.isEmpty
+                              ? 'Use this only for a payment recorded by '
+                                    'mistake. The amount becomes due again.'
+                              : 'This ${qar(x.amount)} is part of one '
+                                    '${qar(x.batchTotal)} payment also '
+                                    'applied to ${others.join(', ')}. It '
+                                    'is removed from every order, and '
+                                    'those amounts become due again.',
                           confirmLabel: 'Remove',
                         );
                         if (ok && context.mounted) {
@@ -669,7 +984,7 @@ class _PaymentPanel extends StatelessWidget {
                       },
               ),
             ],
-            if (o.balance > 0 && o.status != OrderStatus.cancelled) ...[
+            if (o.balance > 0 && !o.status.isVoid) ...[
               const SizedBox(height: 12),
               ElevatedButton.icon(
                 onPressed: () => showSettlementDialog(context, o),
@@ -679,12 +994,13 @@ class _PaymentPanel extends StatelessWidget {
             ],
           ] else ...[
             Text(
-              'Amount ${qar(o.total)}',
+              o.hasReturns
+                  ? 'Amount ${qar(o.total)} · after returns ${qar(o.netTotal)}'
+                  : 'Amount ${qar(o.total)}',
               style: AppText.sans(13, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 12),
-            if (o.paymentStatus == PaymentStatus.pending &&
-                o.status != OrderStatus.cancelled)
+            if (o.paymentStatus == PaymentStatus.pending && !o.status.isVoid)
               OutlinedButton.icon(
                 onPressed: () {
                   store.setPaymentStatus(o, PaymentStatus.paid);
@@ -693,7 +1009,8 @@ class _PaymentPanel extends StatelessWidget {
                 icon: const Icon(LucideIcons.badgeCheck, size: 17),
                 label: const Text('Mark as paid'),
               ),
-            if (o.paymentStatus == PaymentStatus.paid)
+            // With returns, refunds are worked out per return instead.
+            if (o.paymentStatus == PaymentStatus.paid && !o.hasReturns)
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppColors.error,
@@ -713,6 +1030,40 @@ class _PaymentPanel extends StatelessWidget {
                 },
                 icon: const Icon(LucideIcons.undo2, size: 17),
                 label: const Text('Refund'),
+              ),
+          ],
+          if (o.receipts.isNotEmpty) ...[
+            const Divider(height: 24),
+            Text('Receipts', style: AppText.sans(13, weight: FontWeight.w700)),
+            for (final r in o.receipts)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  children: [
+                    const Icon(
+                      LucideIcons.receiptText,
+                      size: 16,
+                      color: AppColors.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${r.number} · ${qar(r.amount)} · ${r.mode}'
+                        '${r.atDelivery ? ' at delivery' : ''}'
+                        '${r.balanceAfter > 0 ? ' · ${qar(r.balanceAfter)} left' : ''}',
+                        style: AppText.sans(12.5),
+                      ),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => Exports.receiptPdf(context, o, r),
+                      icon: const Icon(LucideIcons.download, size: 15),
+                      label: const Text('Receipt'),
+                    ),
+                  ],
+                ),
               ),
           ],
         ],

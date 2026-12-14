@@ -22,5 +22,17 @@ class ExportTable {
   });
 }
 
+/// A headline figure shown in a box above a PDF report's tables, like the
+/// KPI tiles on screen.
+class SummaryTile {
+  const SummaryTile(this.label, this.value, {this.note = '', this.color});
+  final String label;
+  final String value;
+  final String note;
+
+  /// Hex colour for the value, e.g. '#B91C1C'; dark when null.
+  final String? color;
+}
+
 String fileStamp(DateTime d) =>
     '${d.year}${d.month.toString().padLeft(2, '0')}${d.day.toString().padLeft(2, '0')}';

@@ -227,8 +227,9 @@ service cloud.firestore {
     }
 
     function validPurchase(id, p) {
-      return p.keys().hasOnly(['seq', 'supplier', 'reference', 'date', 'items',
-          'lines', 'total', 'notes', 'verified', 'createdBy', 'createdAt'])
+      return p.keys().hasOnly(['seq', 'supplier', 'reference', 'deliveryNote',
+          'date', 'items', 'lines', 'total', 'notes', 'verified', 'createdBy',
+          'createdAt'])
         && p.seq is int
         && id == 'PUR_' + pad6(p.seq)
         && getAfter(counterPath('PUR')).data.last == p.seq
@@ -259,15 +260,82 @@ service cloud.firestore {
              .hasOnly(['status', 'paymentStatus', 'history', 'internalNote',
                       'stockDeducted', 'updatedAt', 'lineDiscounts',
                       'orderDiscount', 'discountTotal', 'total',
-                      'paymentMethod', 'credit', 'settlements'])
+                      'paymentMethod', 'credit', 'settlements', 'returns'])
+        // Returned is final: a returned order is never reopened.
+        && (resource.data.status != 'returned'
+            || request.resource.data.status == 'returned')
+        && (request.resource.data.status != 'returned'
+            || resource.data.status in ['delivered', 'returned'])
         && (!request.resource.data.diff(resource.data).affectedKeys()
                .hasAny(['lineDiscounts', 'orderDiscount', 'discountTotal', 'total'])
             || validDiscounts(resource.data, request.resource.data))
         && (!request.resource.data.diff(resource.data).affectedKeys()
                .hasAny(['paymentMethod', 'credit', 'settlements'])
-            || validPayment(resource.data, request.resource.data));
+            || validPayment(resource.data, request.resource.data))
+        && validReturns(resource.data, request.resource.data);
 
-      allow delete: if false;
+      // An admin deletes an order only by moving it into the log of
+      // deleted orders, with the reason, in the same write. Delivered and
+      // returned orders are kept.
+      allow delete: if isAdmin()
+        && !(resource.data.status in ['delivered', 'returned'])
+        && existsAfter(/databases/$(database)/documents/deletedOrders/$(orderId));
+    }
+
+    // Returns are only ever added, one at a time, to a delivered order:
+    // earlier ones are never changed or removed.
+    function validReturns(before, after) {
+      let was = before.get('returns', []);
+      let now = after.get('returns', []);
+      return now is list
+        && (now.size() == was.size()
+            || (now.size() == was.size() + 1
+                && now.size() <= 200
+                && before.status == 'delivered'
+                && now[was.size()].reason is string
+                && now[was.size()].reason.size() >= 3
+                && now[was.size()].reason.size() <= 500
+                && now[was.size()].items is list
+                && now[was.size()].items.size() > 0))
+        && (was.size() == 0 || now[0:was.size()] == was);
+    }
+
+    match /deletedOrders/{orderId} {
+      allow read: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.deletion.reason is string
+        && request.resource.data.deletion.reason.size() >= 3
+        && request.resource.data.deletion.reason.size() <= 500
+        && request.resource.data.deletion.at == request.time
+        && !existsAfter(/databases/$(database)/documents/orders/$(orderId));
+      allow update, delete: if false;
+    }
+
+    // Promotions: slides at the top of the store's home page.
+    match /promotions/{id} {
+      allow read: if true;
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['imageUrl', 'title',
+             'subtitle', 'buttonText', 'link', 'active', 'sortOrder',
+             'updatedAt'])
+        && request.resource.data.imageUrl is string
+        && request.resource.data.imageUrl.size() > 0
+        && request.resource.data.imageUrl.size() < 2000
+        && request.resource.data.title is string
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.active is bool;
+    }
+
+    // Warehouses where stock is kept.
+    match /warehouses/{id} {
+      allow read, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'location', 'notes',
+             'updatedAt'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 80;
     }
 
     // Pay now (cash or card on delivery) or credit, which only an admin

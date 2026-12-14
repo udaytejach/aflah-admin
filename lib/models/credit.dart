@@ -22,7 +22,13 @@ class Settlement {
     required this.at,
     this.reference = '',
     this.recordedBy = '',
+    this.batchId = '',
+    this.batchTotal = 0,
+    this.atDelivery = false,
   });
+
+  /// Paid when the order was handed over, with the rest left on credit.
+  final bool atDelivery;
 
   final String id;
 
@@ -39,6 +45,13 @@ class Settlement {
   /// The admin who recorded it.
   final String recordedBy;
 
+  /// For one part of a lump sum spread over several orders: the id shared
+  /// by every part, and the whole amount received. Empty and 0 otherwise.
+  final String batchId;
+  final double batchTotal;
+
+  bool get isLumpSumPart => batchId.isNotEmpty;
+
   factory Settlement.fromMap(Map<String, dynamic> m) => Settlement(
     id: '${m['id'] ?? ''}',
     amount: ((m['amount'] as num?) ?? 0).toDouble(),
@@ -46,6 +59,9 @@ class Settlement {
     at: (m['at'] as Timestamp?)?.toDate() ?? DateTime.now(),
     reference: '${m['reference'] ?? ''}',
     recordedBy: '${m['recordedBy'] ?? ''}',
+    batchId: '${m['batchId'] ?? ''}',
+    batchTotal: ((m['batchTotal'] as num?) ?? 0).toDouble(),
+    atDelivery: m['atDelivery'] == true,
   );
 
   Map<String, Object?> toMap() => {
@@ -55,8 +71,18 @@ class Settlement {
     'at': Timestamp.fromDate(at),
     'reference': reference,
     'recordedBy': recordedBy,
+    if (batchId.isNotEmpty) 'batchId': batchId,
+    if (batchId.isNotEmpty) 'batchTotal': batchTotal,
+    if (atDelivery) 'atDelivery': true,
   };
 }
+
+/// How a payment reads on an invoice, e.g. "Paid at delivery (Cash)" or
+/// "Paid 20 Dec 2026 (Bank Transfer)". [date] formats the day.
+String paymentLabel(Settlement s, String Function(DateTime) date) =>
+    s.atDelivery
+    ? 'Paid at delivery (${s.mode.label})'
+    : 'Paid ${date(s.at)} (${s.mode.label})';
 
 /// Credit terms: a number of days after delivery (the invoice date), or a
 /// fixed date.

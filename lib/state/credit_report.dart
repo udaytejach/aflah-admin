@@ -85,8 +85,8 @@ class Statement {
   /// Orders billed in the period (cancelled ones excluded).
   double get billed => roundQar(
     orders
-        .where((o) => o.status != OrderStatus.cancelled)
-        .fold<double>(0, (s, o) => s + o.total),
+        .where((o) => !o.status.isVoid)
+        .fold<double>(0, (s, o) => s + o.netTotal),
   );
 
   double get paidInPeriod =>
@@ -117,6 +117,20 @@ class Statement {
     ]..sort((a, b) => a.$2.at.compareTo(b.$2.at));
   }
 
+  /// Refunds owed on returns made in the period, oldest first.
+  List<(Order, ReturnRecord)> get refunds {
+    final end = to.add(const Duration(days: 1));
+    return [
+      for (final o in allOrders)
+        for (final r in o.returns)
+          if (r.refund > 0 && !r.at.isBefore(from) && r.at.isBefore(end))
+            (o, r),
+    ]..sort((a, b) => a.$2.at.compareTo(b.$2.at));
+  }
+
+  double get refundedInPeriod =>
+      roundQar(refunds.fold<double>(0, (s, x) => s + x.$2.refund));
+
   /// [from] and [to] are whole days; [to] is included.
   static Statement build(
     Iterable<Order> orders,
@@ -139,4 +153,20 @@ class Statement {
       ],
     );
   }
+}
+
+/// How a lump sum of [amount] pays off an account's [orders]: the earliest
+/// credit date first, each paid in full before the next. The last order
+/// reached may be paid in part. Orders with nothing outstanding are
+/// skipped; any amount above the total outstanding is left unallocated.
+List<(Order, double)> allocatePayment(Iterable<Order> orders, double amount) {
+  var left = roundQar(amount);
+  final out = <(Order, double)>[];
+  for (final o in creditAlerts(orders)) {
+    if (left <= 0) break;
+    final part = roundQar(left < o.outstanding ? left : o.outstanding);
+    out.add((o, part));
+    left = roundQar(left - part);
+  }
+  return out;
 }

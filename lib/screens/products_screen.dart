@@ -332,7 +332,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '${p.totalStock} units · ${p.variants.length} sizes',
+                      '${p.unit.count(p.totalStock)} · ${p.variants.length} sizes',
                       style: AppText.sans(12.5),
                     ),
                     const SizedBox(height: 3),

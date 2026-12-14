@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../models/order.dart' show OrderLine;
 import '../models/purchase.dart';
 import 'stock.dart';
 
@@ -46,30 +45,34 @@ class FirestorePurchaseRepository implements PurchaseRepository {
       );
 
   /// Reads the items' products and queues their stock changes. Call before
-  /// any write in [tx], as transactions require.
+  /// any write in [tx], as transactions require. [purchaseId] names the
+  /// batches the items go into (+1), or are taken back out of first (-1).
   Future<void Function()> _stock(
     Transaction tx,
     List<PurchaseItem> items,
     int sign,
+    String purchaseId,
     void Function(int units, List<String> skipped) report,
   ) async {
-    final byProduct = <String, List<OrderLine>>{};
+    final byProduct = <String, List<PurchaseItem>>{};
     final skipped = <String>[];
     for (final i in items) {
       if (i.productId.isEmpty) {
         skipped.add(i.name);
       } else {
-        (byProduct[i.productId] ??= []).add(i.toStockLine());
+        (byProduct[i.productId] ??= []).add(i);
       }
     }
     final snaps = <String, DocumentSnapshot<Map<String, dynamic>>>{};
     for (final id in byProduct.keys) {
       snaps[id] = await tx.get(_db.doc('products/$id'));
     }
+    final now = DateTime.now();
     return () {
       var units = 0;
       for (final MapEntry(key: id, value: snap) in snaps.entries) {
-        final lines = byProduct[id]!;
+        final bought = byProduct[id]!;
+        final lines = [for (final i in bought) i.toStockLine()];
         if (!snap.exists) {
           skipped.addAll(lines.map((l) => l.name));
           continue;
@@ -78,6 +81,9 @@ class FirestorePurchaseRepository implements PurchaseRepository {
           (snap.data()!['variants'] as List?) ?? const [],
           lines,
           sign,
+          batches: [for (final i in bought) i.batch(purchaseId, now)],
+          preferSource: purchaseId,
+          now: now,
         );
         skipped.addAll(r.unmatched.map((l) => '${l.name} (${l.variant})'));
         units += lines
@@ -102,18 +108,20 @@ class FirestorePurchaseRepository implements PurchaseRepository {
     var change = const StockChange(0, []);
     await _db.runTransaction<void>((tx) async {
       final counter = await tx.get(counterRef);
+      final seq = ((counter.data()?['last'] as num?) ?? 0).toInt() + 1;
+      id = purchaseNumber(seq);
       final applyStock = await _stock(
         tx,
         p.items,
         1,
+        id,
         (u, s) => change = StockChange(u, s),
       );
-      final seq = ((counter.data()?['last'] as num?) ?? 0).toInt() + 1;
-      id = purchaseNumber(seq);
       tx.set(_db.doc('purchases/$id'), {
         'seq': seq,
         'supplier': p.supplier,
         'reference': p.reference,
+        if (p.deliveryNote.isNotEmpty) 'deliveryNote': p.deliveryNote,
         'date': Timestamp.fromDate(p.date),
         'items': [for (final i in p.items) i.toMap()],
         'lines': [for (final l in p.lines) l.toMap()],
@@ -145,6 +153,7 @@ class FirestorePurchaseRepository implements PurchaseRepository {
         tx,
         stored.items,
         -1,
+        stored.id,
         (u, s) => change = StockChange(u, s),
       );
       applyStock();

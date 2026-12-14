@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../models/category.dart';
 import '../models/order.dart';
+import '../models/purchase.dart';
 import '../models/product.dart';
 import '../state/catalog_store.dart';
 import '../state/sales_report.dart';
@@ -228,11 +229,10 @@ class Exports {
           o.shipping,
           o.total,
           o.paymentMethod,
-          o.status == OrderStatus.cancelled &&
-                  o.paymentStatus == PaymentStatus.pending
+          o.status.isVoid && o.paymentStatus == PaymentStatus.pending
               ? '-'
               : o.paymentLabel,
-          o.status == OrderStatus.cancelled ? 'Void' : 'Issued',
+          o.status.isVoid ? 'Void' : 'Issued',
         ],
     ],
   );
@@ -328,12 +328,16 @@ class Exports {
     String baseName, {
     required String title,
     String subtitle = '',
+    List<SummaryTile> summary = const [],
+    List<(String, String)> closing = const [],
   }) async {
     final now = DateTime.now();
     final bytes = await PdfService.tables(
       tables,
       title: title,
       subtitle: subtitle,
+      summary: summary,
+      closing: closing,
     );
     final name = 'aflah_${baseName}_${fileStamp(now)}.pdf';
     saveFile(bytes, name, PdfService.mime);
@@ -352,6 +356,35 @@ class Exports {
     final name = orders.length == 1
         ? 'aflah_${kind}_${packingSlip ? orders.first.id : orders.first.invoiceNo}.pdf'
         : 'aflah_${kind}s_${orders.length}_${fileStamp(DateTime.now())}.pdf';
+    saveFile(bytes, name, PdfService.mime);
+    if (context.mounted) {
+      showToast(context, 'Downloaded $name', icon: LucideIcons.fileText);
+    }
+  }
+
+  static Future<void> receiptPdf(
+    BuildContext context,
+    Order o,
+    PaymentReceipt r,
+  ) async {
+    final bytes = await PdfService.receipt(o, r);
+    final name = 'aflah_receipt_${r.number}.pdf';
+    saveFile(bytes, name, PdfService.mime);
+    if (context.mounted) {
+      showToast(context, 'Downloaded $name', icon: LucideIcons.fileText);
+    }
+  }
+
+  static Future<void> purchasePdf(
+    BuildContext context,
+    Purchase p, {
+    required String Function(String warehouseId) warehouseName,
+  }) async {
+    final bytes = await PdfService.purchaseOrder(
+      p,
+      warehouseName: warehouseName,
+    );
+    final name = 'aflah_purchase_order_${p.id}.pdf';
     saveFile(bytes, name, PdfService.mime);
     if (context.mounted) {
       showToast(context, 'Downloaded $name', icon: LucideIcons.fileText);

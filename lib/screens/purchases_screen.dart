@@ -7,6 +7,7 @@ import '../models/purchase.dart';
 import '../state/purchase_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/purchase_view.dart';
 
 /// Purchases from suppliers, with their cost headers.
 class PurchasesScreen extends StatefulWidget {
@@ -188,134 +189,32 @@ class _PurchasesScreenState extends State<PurchasesScreen> {
   }
 }
 
-/// The purchase's details, with a way to delete it.
-Future<void> showPurchase(BuildContext context, Purchase p) {
-  return showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('Purchase ${p.id}', style: AppText.serif(22)),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480, minWidth: 320),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _kv('Supplier', p.supplier),
-              if (p.reference.isNotEmpty) _kv('Supplier invoice', p.reference),
-              _kv('Purchase date', formatDate(p.date)),
-              if (p.createdBy.isNotEmpty)
-                _kv(
-                  'Submitted by',
-                  p.createdAt == null
-                      ? p.createdBy
-                      : '${p.createdBy}, ${formatDateTime(p.createdAt!)}',
-                ),
-              const Divider(height: 24),
-              for (final i in p.items)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${i.name} (${i.variant})\n'
-                          '${i.quantity} × ${qar(i.unitCost)}',
-                          style: AppText.sans(14),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(qar(i.amount), style: AppText.sans(14)),
-                    ],
-                  ),
-                ),
-              if (p.items.isNotEmpty && p.lines.isNotEmpty)
-                const Divider(height: 16),
-              for (final l in p.lines)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(l.label, style: AppText.sans(14))),
-                      Text(qar(l.amount), style: AppText.sans(14)),
-                    ],
-                  ),
-                ),
-              const Divider(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Total (verified)',
-                      style: AppText.sans(15, weight: FontWeight.w800),
-                    ),
-                  ),
-                  Text(
-                    qar(p.total),
-                    style: AppText.sans(15, weight: FontWeight.w800),
-                  ),
-                ],
-              ),
-              if (p.notes.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                Text(
-                  p.notes,
-                  style: AppText.sans(13, color: AppColors.textSecondary),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton.icon(
-          style: TextButton.styleFrom(foregroundColor: AppColors.error),
-          onPressed: () async {
-            final store = ctx.read<PurchaseStore>();
-            final ok = await confirmDialog(
-              ctx,
-              title: 'Delete ${p.id}?',
-              message: [
-                'Its ${qar(p.total)} will no longer count in profit and loss.',
-                if (p.units > 0)
-                  'Its ${p.units} ${p.units == 1 ? 'unit' : 'units'} will be '
-                      'taken back out of stock.',
-                'The number ${p.id} is not reused.',
-              ].join(' '),
-            );
-            if (!ok || !ctx.mounted) return;
-            final (message, done) = await store.delete(p);
-            if (ctx.mounted) Navigator.pop(ctx);
-            if (!context.mounted) return;
-            showToast(
-              context,
-              message,
-              icon: done ? null : LucideIcons.circleAlert,
-            );
-          },
-          icon: const Icon(LucideIcons.trash2, size: 16),
-          label: const Text('Delete'),
-        ),
-        ElevatedButton(
-          onPressed: () => Navigator.pop(ctx),
-          child: const Text('Close'),
-        ),
-      ],
-    ),
-  );
-}
-
-Widget _kv(String k, String v) => Padding(
-  padding: const EdgeInsets.symmetric(vertical: 3),
-  child: Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      SizedBox(
-        width: 130,
-        child: Text(k, style: AppText.sans(13, color: AppColors.textSecondary)),
-      ),
-      Expanded(child: Text(v, style: AppText.sans(13.5))),
-    ],
-  ),
-);
+/// The purchase as a purchase order document, with a way to delete it.
+Future<void> showPurchase(BuildContext context, Purchase p) =>
+    showPurchaseDocument(
+      context,
+      p,
+      onDelete: (ctx) async {
+        final store = ctx.read<PurchaseStore>();
+        final ok = await confirmDialog(
+          ctx,
+          title: 'Delete ${p.id}?',
+          message: [
+            'Its ${qar(p.total)} will no longer count in profit and loss.',
+            if (p.units > 0)
+              'Its ${p.units} ${p.units == 1 ? 'unit' : 'units'} will be '
+                  'taken back out of stock, from its own batches first.',
+            'The number ${p.id} is not reused.',
+          ].join(' '),
+        );
+        if (!ok || !ctx.mounted) return;
+        final (message, done) = await store.delete(p);
+        if (ctx.mounted) Navigator.pop(ctx);
+        if (!context.mounted) return;
+        showToast(
+          context,
+          message,
+          icon: done ? null : LucideIcons.circleAlert,
+        );
+      },
+    );

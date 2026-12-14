@@ -27,6 +27,51 @@ class _Account {
 /// Statement of Account: one customer's or business's orders over a
 /// period, with what is outstanding on each and overall, and the payments
 /// received.
+/// The statement's headline figures for its PDF, as the tiles on screen.
+List<SummaryTile> statementSummary(Statement s, DateTime now) => [
+  SummaryTile(
+    'Billed in period',
+    qar(s.billed),
+    note: '${s.orders.length} order${s.orders.length == 1 ? '' : 's'}',
+  ),
+  SummaryTile(
+    'Received in period',
+    qar(s.paidInPeriod),
+    note:
+        '${s.settlements.length} payment${s.settlements.length == 1 ? '' : 's'}',
+    color: '#15803D',
+  ),
+  SummaryTile(
+    'Outstanding (period)',
+    qar(s.outstanding),
+    note: 'On orders placed in the period',
+    color: '#B45309',
+  ),
+  SummaryTile(
+    'Overall outstanding',
+    qar(s.overallOutstanding),
+    note: s.overallOverdue(now) > 0
+        ? '${qar(s.overallOverdue(now))} overdue'
+        : 'Nothing overdue',
+    color: '#B91C1C',
+  ),
+];
+
+/// The balance lines closing the statement PDF.
+List<(String, String)> statementClosing(
+  Statement s,
+  DateTime now,
+  String period,
+) => [
+  ('Billed in period', qar(s.billed)),
+  ('Received in period', '-${qar(s.paidInPeriod)}'),
+  if (s.refundedInPeriod > 0) ('Refunded in period', qar(s.refundedInPeriod)),
+  ('Outstanding for $period', qar(s.outstanding)),
+  if (s.overallOverdue(now) > 0)
+    ('Overdue (overall)', qar(s.overallOverdue(now))),
+  ('Overall outstanding', qar(s.overallOutstanding)),
+];
+
 class StatementScreen extends StatefulWidget {
   const StatementScreen({super.key, this.accountKey});
 
@@ -146,20 +191,37 @@ class _StatementScreenState extends State<StatementScreen> {
             o.status.label,
             _terms(o),
             _due(o),
-            o.status == OrderStatus.cancelled ? 0.0 : o.total,
+            o.status.isVoid ? 0.0 : o.netTotal,
             o.paid,
             o.outstanding,
           ],
       ],
     ),
     ExportTable(
-      title: 'Payments received',
+      title: 'Payments and refunds',
       headers: const ['Date', 'Order', 'Mode', 'Reference', 'Amount'],
       moneyColumns: const {4},
       pdfFlex: const [1.3, 1.5, 1.4, 2.4, 1.3],
       rows: [
+        for (final (o, r) in s.refunds)
+          [
+            formatShortDate(r.at),
+            o.id,
+            r.full ? 'Refund (returned)' : 'Refund (items returned)',
+            r.reason,
+            -r.refund,
+          ],
         for (final (o, x) in s.settlements)
-          [formatShortDate(x.at), o.id, x.mode.label, x.reference, x.amount],
+          [
+            formatShortDate(x.at),
+            o.id,
+            x.mode.label,
+            [
+              if (x.reference.isNotEmpty) x.reference,
+              if (x.isLumpSumPart) 'part of ${qar(x.batchTotal)}',
+            ].join(' · '),
+            x.amount,
+          ],
       ],
     ),
   ];
@@ -183,23 +245,29 @@ class _StatementScreenState extends State<StatementScreen> {
               ? 'Choose a customer or business to see their statement'
               : '${account.name} · $period',
           actions: [
-            if (s != null)
-              ExportMenu(
-                onExcel: () => Exports.excel(
+            if (s != null && s.overallOutstanding > 0)
+              ElevatedButton.icon(
+                onPressed: () => showAccountPaymentDialog(
                   context,
-                  _tables(s, account!),
-                  'statement-${account.name}',
-                  subtitle: '${account.name} · $period',
+                  account: account!.key,
+                  name: account.name,
                 ),
-                onPdf: () => Exports.pdf(
+                icon: const Icon(LucideIcons.handCoins, size: 17),
+                label: const Text('Record payment'),
+              ),
+            if (s != null)
+              OutlinedButton.icon(
+                onPressed: () => Exports.pdf(
                   context,
                   _tables(s, account!),
                   'statement-${account.name}',
                   title: 'Statement of account · ${account.name}',
-                  subtitle:
-                      '$period · outstanding in period ${qar(s.outstanding)} · '
-                      'overall outstanding ${qar(s.overallOutstanding)}',
+                  subtitle: period,
+                  summary: statementSummary(s, now),
+                  closing: statementClosing(s, now, period),
                 ),
+                icon: const Icon(LucideIcons.download, size: 17),
+                label: const Text('Download PDF'),
               ),
           ],
         ),
@@ -429,7 +497,7 @@ class _StatementScreenState extends State<StatementScreen> {
                       TableCol(
                         'Total',
                         (o) => Text(
-                          qar(o.status == OrderStatus.cancelled ? 0 : o.total),
+                          qar(o.status.isVoid ? 0 : o.netTotal),
                           style: AppText.sans(13),
                         ),
                         flex: 1.1,
@@ -486,7 +554,7 @@ class _StatementScreenState extends State<StatementScreen> {
                         const SizedBox(height: 4),
                         Text(
                           '${o.status.label} · ${_terms(o)} · total '
-                          '${qar(o.total)} · paid ${qar(o.paid)}',
+                          '${qar(o.netTotal)} · paid ${qar(o.paid)}',
                           style: AppText.sans(
                             12.5,
                             color: AppColors.textSecondary,
@@ -505,14 +573,44 @@ class _StatementScreenState extends State<StatementScreen> {
           ),
           const SizedBox(height: 16),
           Panel(
-            title: 'Payments received',
-            child: s.settlements.isEmpty
+            title: 'Payments and refunds',
+            child: s.settlements.isEmpty && s.refunds.isEmpty
                 ? Text(
                     'No payments in this period.',
                     style: AppText.sans(13, color: AppColors.textSecondary),
                   )
                 : Column(
                     children: [
+                      for (final (o, r) in s.refunds)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                LucideIcons.undo2,
+                                size: 16,
+                                color: AppColors.error,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '${formatShortDate(r.at)} · '
+                                  '${o.id} · Refund for return · '
+                                  '${r.reason}',
+                                  style: AppText.sans(13),
+                                ),
+                              ),
+                              Text(
+                                '-${qar(r.refund)}',
+                                style: AppText.sans(
+                                  13.5,
+                                  weight: FontWeight.w700,
+                                  color: AppColors.error,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       for (final (o, x) in s.settlements)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 5),
@@ -530,7 +628,8 @@ class _StatementScreenState extends State<StatementScreen> {
                                 child: Text(
                                   '${formatShortDate(x.at)} · ${o.id} · '
                                   '${x.mode.label}'
-                                  '${x.reference.isEmpty ? '' : ' · ${x.reference}'}',
+                                  '${x.reference.isEmpty ? '' : ' · ${x.reference}'}'
+                                  '${x.isLumpSumPart ? ' · part of ${qar(x.batchTotal)}' : ''}',
                                   style: AppText.sans(13),
                                 ),
                               ),

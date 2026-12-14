@@ -36,20 +36,19 @@ class SalesReport {
              !d.isAfter(DateTime(to.year, to.month, to.day));
        }).toList();
 
-  List<Order> get valid =>
-      orders.where((o) => o.status != OrderStatus.cancelled).toList();
+  List<Order> get valid => orders.where((o) => !o.status.isVoid).toList();
 
   int get orderCount => valid.length;
   int get cancelledCount => orders.length - valid.length;
-  double get grossSales => valid.fold(0, (s, o) => s + o.total);
+  double get grossSales => valid.fold(0, (s, o) => s + o.netTotal);
   double get deliveryFees => valid.fold(0, (s, o) => s + o.shipping);
   double get netSales => grossSales - deliveryFees;
-  int get unitsSold => valid.fold(0, (s, o) => s + o.itemCount);
+  int get unitsSold => valid.fold(0, (s, o) => s + o.keptItemCount);
   double get averageOrderValue => orderCount == 0 ? 0 : grossSales / orderCount;
   int get uniqueCustomers => valid.map((o) => o.customer.email).toSet().length;
   double get pendingCollection => valid
       .where((o) => o.paymentStatus == PaymentStatus.pending)
-      .fold(0, (s, o) => s + o.total);
+      .fold(0, (s, o) => s + o.balance);
 
   List<DayPoint> get daily {
     final map = <DateTime, (int, double)>{};
@@ -63,7 +62,7 @@ class SalesReport {
     for (final o in valid) {
       final d = DateTime(o.placedOn.year, o.placedOn.month, o.placedOn.day);
       final cur = map[d] ?? (0, 0);
-      map[d] = (cur.$1 + 1, cur.$2 + o.total);
+      map[d] = (cur.$1 + 1, cur.$2 + o.netTotal);
     }
     return [
       for (final e in map.entries) DayPoint(e.key, e.value.$1, e.value.$2),
@@ -76,12 +75,14 @@ class SalesReport {
     final revenue = <String, double>{};
     for (final o in valid) {
       for (final (i, l) in o.lines.indexed) {
+        final kept = o.keptQty(i);
+        if (kept <= 0) continue; // all returned
         final k = key(l);
         (orders[k] ??= {}).add(o.id);
-        units[k] = (units[k] ?? 0) + l.quantity;
+        units[k] = (units[k] ?? 0) + kept;
         // After the line's own discount; an order discount isn't split
-        // between products.
-        revenue[k] = (revenue[k] ?? 0) + o.lineNet(i);
+        // between products. Returned units are left out.
+        revenue[k] = (revenue[k] ?? 0) + o.lineNet(i) * kept / l.quantity;
       }
     }
     final rows = [
@@ -107,8 +108,8 @@ class SalesReport {
     for (final o in valid) {
       final k = key(o);
       count[k] = (count[k] ?? 0) + 1;
-      units[k] = (units[k] ?? 0) + o.itemCount;
-      revenue[k] = (revenue[k] ?? 0) + o.total;
+      units[k] = (units[k] ?? 0) + o.keptItemCount;
+      revenue[k] = (revenue[k] ?? 0) + o.netTotal;
     }
     final rows = [
       for (final k in count.keys)

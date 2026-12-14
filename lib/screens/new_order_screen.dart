@@ -36,6 +36,7 @@ class _Item {
     quantity: quantity,
     unitPrice: variant.price,
     imageUrl: product.imageUrl,
+    unit: product.unit,
   );
 }
 
@@ -577,12 +578,14 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   ),
                 ),
                 SizedBox(
-                  width: 90,
+                  width: 120,
                   child: TextField(
                     controller: _qty,
                     keyboardType: TextInputType.number,
                     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(labelText: 'Qty'),
+                    decoration: InputDecoration(
+                      labelText: 'Qty (${p.unit.many})',
+                    ),
                     onSubmitted: (_) => _addItem(),
                   ),
                 ),
@@ -629,7 +632,8 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                   style: AppText.sans(14, weight: FontWeight.w600),
                 ),
                 Text(
-                  '${i.variant.label} · ${qar(i.variant.price)} each',
+                  '${i.variant.label} · ${qar(i.variant.price)} per '
+                  '${i.product.unit.one}',
                   style: AppText.sans(12.5, color: AppColors.textSecondary),
                 ),
               ],

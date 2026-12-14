@@ -40,7 +40,7 @@ class ProfitReport {
     for (final o in orders) {
       if (o.status == OrderStatus.delivered) {
         if (inRange(deliveredOn(o))) sales.add(o);
-      } else if (o.status != OrderStatus.cancelled && inRange(o.placedOn)) {
+      } else if (!o.status.isVoid && inRange(o.placedOn)) {
         open.add(o);
       }
     }
@@ -68,9 +68,9 @@ class ProfitReport {
   static double _sum(Iterable<num> xs) =>
       xs.fold<int>(0, (s, x) => s + cents(x)) / 100;
 
-  double get revenue => _sum(sales.map((o) => o.total));
+  double get revenue => _sum(sales.map((o) => o.netTotal));
   double get deliveryCharges => _sum(sales.map((o) => o.shipping));
-  double get openValue => _sum(open.map((o) => o.total));
+  double get openValue => _sum(open.map((o) => o.netTotal));
   double get cost => _sum(purchases.map((p) => p.total));
   double get profit => (cents(revenue) - cents(cost)) / 100;
   bool get isLoss => profit < 0;
@@ -114,7 +114,7 @@ class ProfitReport {
     }
     DateTime key(DateTime d) => DateTime(d.year, d.month);
     for (final o in sales) {
-      rows[key(deliveredOn(o))]?.revenue += o.total;
+      rows[key(deliveredOn(o))]?.revenue += o.netTotal;
     }
     for (final p in purchases) {
       rows[key(p.date)]?.cost += p.total;

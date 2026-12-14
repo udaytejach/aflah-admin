@@ -5,21 +5,15 @@ import 'package:provider/provider.dart';
 
 import '../models/product.dart';
 import '../state/catalog_store.dart';
+import '../state/order_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/batch_widgets.dart';
 import '../widgets/common.dart';
+import '../widgets/image_source_field.dart';
 import '../widgets/product_delete.dart';
 import 'not_found_screen.dart';
 
 const _badges = ['None', 'Best Seller', 'New Launch', 'Low GI'];
-const _tagOptions = [
-  'Cold-Pressed',
-  'Gluten-Free',
-  'Zero Preservatives',
-  'Vegan',
-  'High Protein',
-  'Low GI',
-  'Diabetic Friendly',
-];
 
 /// Add (productId == null) or edit a product.
 class ProductFormScreen extends StatefulWidget {
@@ -36,7 +30,16 @@ class _VariantRow {
   final sku = TextEditingController();
   final stock = TextEditingController();
 
-  _VariantRow([ProductVariant? v]) {
+  /// Batch no. and expiry for stock being added.
+  final batch = TextEditingController();
+  DateTime? expiry;
+  String warehouseId = '';
+
+  /// The size as saved, with its batches; null for a new size.
+  final ProductVariant? original;
+
+  _VariantRow([this.original]) {
+    final v = original;
     if (v != null) {
       label.text = v.label;
       price.text = v.price == 0 ? '' : v.price.toStringAsFixed(2);
@@ -45,8 +48,35 @@ class _VariantRow {
     }
   }
 
+  int get before => original?.stock ?? 0;
+
+  /// Units being added (positive) or taken out (negative) by this edit.
+  int get change => (int.tryParse(stock.text.trim()) ?? before) - before;
+
+  /// The size's batches after this edit: added stock goes in under the
+  /// batch typed; stock taken out leaves the oldest units first.
+  List<StockBatch> batchesAfter(int newStock, DateTime now) {
+    final b = BatchedStock(before, original?.batches ?? const []);
+    final d = newStock - before;
+    if (d > 0) {
+      b.put(
+        d,
+        batch: StockBatch(
+          number: batch.text.trim(),
+          expiry: expiry!,
+          qty: d,
+          receivedAt: now,
+          warehouseId: warehouseId,
+        ),
+      );
+    } else if (d < 0) {
+      b.take(-d);
+    }
+    return b.batches;
+  }
+
   void dispose() {
-    for (final c in [label, price, sku, stock]) {
+    for (final c in [label, price, sku, stock, batch]) {
       c.dispose();
     }
   }
@@ -66,11 +96,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   final _imageInput = TextEditingController();
   final _variants = <_VariantRow>[];
   List<String> _images = [];
+
+  /// Not edited here any more; a product keeps the tags it had.
   Set<String> _tags = {};
   String _categoryId = '';
   String _badge = 'None';
   bool _active = true;
   bool _bestseller = false;
+  SaleUnit _unit = SaleUnit.piece;
 
   bool get _isNew => widget.productId == null;
 
@@ -99,6 +132,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _badge = source.badge ?? 'None';
     _active = source.isActive;
     _bestseller = source.isBestseller;
+    _unit = source.unit;
     _variants.addAll(source.variants.map(_VariantRow.new));
   }
 
@@ -135,7 +169,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         ? store.uniqueId(_name.text, store.products.map((p) => p.id))
         : _draft!.id;
     final code = id.toUpperCase().replaceAll('-', '');
+    final now = context.read<OrderStore>().today;
     final product = Product(
+      unit: _unit,
       id: id,
       name: _name.text.trim(),
       brand: _brand.text.trim(),
@@ -159,6 +195,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 ? 'AFL-$code-${v.label.text.trim().replaceAll(' ', '').toUpperCase()}'
                 : v.sku.text.trim(),
             stock: int.parse(v.stock.text.trim()),
+            batches: v.batchesAfter(int.parse(v.stock.text.trim()), now),
           ),
       ],
     );
@@ -282,7 +319,39 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         label: const Text('Add size'),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Row(
+            children: [
+              Text(
+                'Sold by',
+                style: AppText.sans(13.5, weight: FontWeight.w600),
+              ),
+              const SizedBox(width: 12),
+              SegmentedButton<SaleUnit>(
+                segments: const [
+                  ButtonSegment(
+                    value: SaleUnit.piece,
+                    icon: Icon(LucideIcons.package, size: 16),
+                    label: Text('Pieces'),
+                  ),
+                  ButtonSegment(
+                    value: SaleUnit.box,
+                    icon: Icon(LucideIcons.box, size: 16),
+                    label: Text('Boxes'),
+                  ),
+                ],
+                selected: {_unit},
+                onSelectionChanged: (u) => setState(() => _unit = u.first),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Prices and stock count one ${_unit.one}.',
+            style: AppText.sans(12, color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 12),
           for (var i = 0; i < _variants.length; i++)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -291,11 +360,17 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 row: _variants[i],
                 index: i,
                 canRemove: _variants.length > 1,
+                unit: _unit,
+                today: context.read<OrderStore>().today,
+                onChanged: () => setState(() {}),
                 onRemove: () => setState(() => _variants.removeAt(i).dispose()),
               ),
             ),
           Text(
-            'Leave SKU empty to generate one. Sizes with fewer than $lowStockThreshold units are flagged as low stock.',
+            'Leave SKU empty to generate one. Sizes with fewer than '
+            '$lowStockThreshold units are flagged as low stock. Stock you '
+            'add needs its batch no. and expiry date; stock you take out '
+            'leaves the oldest units first.',
             style: AppText.sans(12, color: AppColors.textSecondary),
           ),
         ],
@@ -363,48 +438,15 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _imageInput,
-                  decoration: const InputDecoration(
-                    labelText: 'Image URL',
-                    hintText: 'https://…',
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                ),
-                onPressed: () {
-                  final url = _imageInput.text.trim();
-                  if (!url.startsWith('http')) {
-                    showToast(
-                      context,
-                      'Enter a full image URL',
-                      icon: LucideIcons.circleAlert,
-                    );
-                    return;
-                  }
-                  setState(() {
-                    _images.add(url);
-                    _imageInput.clear();
-                  });
-                },
-                child: const Text('Add'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'After the Firebase integration, images will be uploaded to Firebase Storage instead.',
-            style: AppText.sans(12, color: AppColors.textSecondary),
+          ImageSourceField(
+            controller: _imageInput,
+            folder: 'products/${widget.productId ?? 'new'}',
+            label: 'Image URL',
+            onAdd: (url) => setState(() {
+              // The first real photo replaces the stand-in of a new product.
+              _images.remove(placeholderImage);
+              _images.add(url);
+            }),
           ),
         ],
       ),
@@ -451,30 +493,6 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                 DropdownMenuItem(value: b, child: Text(b)),
             ],
             onChanged: (v) => setState(() => _badge = v ?? 'None'),
-          ),
-          const SizedBox(height: 14),
-          Text('Tags', style: AppText.sans(13, weight: FontWeight.w700)),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final t in {..._tagOptions, ..._tags})
-                FilterChip(
-                  label: Text(t),
-                  selected: _tags.contains(t),
-                  showCheckmark: false,
-                  labelStyle: AppText.sans(
-                    12.5,
-                    weight: FontWeight.w600,
-                    color: _tags.contains(t)
-                        ? Colors.white
-                        : AppColors.textPrimary,
-                  ),
-                  onSelected: (v) =>
-                      setState(() => v ? _tags.add(t) : _tags.remove(t)),
-                ),
-            ],
           ),
         ],
       ),
@@ -572,12 +590,18 @@ class _VariantEditor extends StatelessWidget {
   final _VariantRow row;
   final int index;
   final bool canRemove;
+  final SaleUnit unit;
+  final DateTime today;
+  final VoidCallback onChanged;
   final VoidCallback onRemove;
   const _VariantEditor({
     super.key,
     required this.row,
     required this.index,
     required this.canRemove,
+    required this.unit,
+    required this.today,
+    required this.onChanged,
     required this.onRemove,
   });
 
@@ -603,7 +627,8 @@ class _VariantEditor extends StatelessWidget {
       TextFormField(
         controller: row.stock,
         keyboardType: TextInputType.number,
-        decoration: const InputDecoration(labelText: 'Stock'),
+        onChanged: (_) => onChanged(),
+        decoration: InputDecoration(labelText: 'Stock (${unit.many})'),
         validator: (v) {
           final n = int.tryParse(v?.trim() ?? '');
           return n == null || n < 0 ? 'Whole number' : null;
@@ -625,47 +650,110 @@ class _VariantEditor extends StatelessWidget {
         color: canRemove ? AppColors.error : AppColors.border,
       ),
     );
+    final change = row.change;
+    final adding = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        Text(
+          row.before == 0
+              ? 'Batch for the ${unit.count(change)} in stock'
+              : 'Batch for the ${unit.count(change)} being added',
+          style: AppText.sans(12.5, weight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: BatchNumberField(controller: row.batch)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ExpiryField(
+                today: today,
+                initialValue: row.expiry,
+                onPicked: (d) => row.expiry = d,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        WarehouseField(
+          value: row.warehouseId,
+          onChanged: (v) {
+            row.warehouseId = v;
+            onChanged();
+          },
+        ),
+      ],
+    );
+    final existing = row.original;
+    final batches = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (existing != null &&
+            (existing.batches.isNotEmpty || existing.stock > 0)) ...[
+          const SizedBox(height: 10),
+          Text('In stock', style: AppText.sans(12.5, weight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          BatchList(variant: existing, now: today, unit: unit),
+        ],
+        if (change > 0) adding,
+        if (change < 0) ...[
+          const SizedBox(height: 8),
+          Text(
+            '${unit.count(-change)} will be taken out, oldest first.',
+            style: AppText.sans(12.5, color: AppColors.textSecondary),
+          ),
+        ],
+      ],
+    );
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.background,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: LayoutBuilder(
-        builder: (context, c) => c.maxWidth < 560
-            ? Column(
-                children: [
-                  Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LayoutBuilder(
+            builder: (context, c) => c.maxWidth < 560
+                ? Column(
                     children: [
-                      Expanded(
-                        child: Text(
-                          'Size ${index + 1}',
-                          style: AppText.sans(13, weight: FontWeight.w700),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Size ${index + 1}',
+                              style: AppText.sans(13, weight: FontWeight.w700),
+                            ),
+                          ),
+                          remove,
+                        ],
                       ),
+                      for (final f in fields)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: f,
+                        ),
+                    ],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(flex: 2, child: fields[0]),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 2, child: fields[1]),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 2, child: fields[2]),
+                      const SizedBox(width: 8),
+                      Expanded(flex: 4, child: fields[3]),
                       remove,
                     ],
                   ),
-                  for (final f in fields)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: f,
-                    ),
-                ],
-              )
-            : Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(flex: 2, child: fields[0]),
-                  const SizedBox(width: 8),
-                  Expanded(flex: 2, child: fields[1]),
-                  const SizedBox(width: 8),
-                  Expanded(flex: 2, child: fields[2]),
-                  const SizedBox(width: 8),
-                  Expanded(flex: 4, child: fields[3]),
-                  remove,
-                ],
-              ),
+          ),
+          batches,
+        ],
       ),
     );
   }
