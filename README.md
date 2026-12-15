@@ -1,22 +1,21 @@
-# AFLAH Admin Panel (prototype)
+# AFLAH Admin Panel
 
-A clickable Flutter Web prototype of the back office for the [AFLAH storefront](https://udaytejach.github.io/aflah/). It uses dummy data only. Every change is kept in memory and resets when the page reloads.
+The back office for the [AFLAH store](https://aflah.net), built with Flutter Web on Firebase (project `aflahecom`). It manages the catalog, orders, stock, customers and business accounts, and the money side: payments, credit, returns, invoices and statements.
 
-**Live preview:** https://udaytejach.github.io/aflah-admin/
-**Demo login:** `admin@aflah.qa` / `aflah2026`. The fields are pre-filled, so just press **Sign in**.
+**Live:** https://admin.aflah.net. Only admin accounts can sign in (see [Admin access](#admin-access)).
 
 ## Features
 
-| Page | What it does | Downloads |
-|---|---|---|
-| Dashboard | 30-day revenue and orders compared with the previous 30 days, orders to fulfil, stock alerts, revenue chart, recent orders, top products | – |
-| Orders | Search, filter by status, date and payment, pages of 20, multi-select with bulk status update | Excel (orders + order lines), PDF list, bulk invoice PDFs, bulk packing slips |
-| Order detail | One-click "Mark as next step", any status with a note, status timeline, customer and delivery details, mark paid or refund, internal note | Invoice PDF, packing slip PDF, invoice preview |
-| Products | Search by name, ID or SKU; filter by category, stock and visibility; show or hide in store; bulk hide, show or delete | Excel (products + stock by variant), PDF |
-| Add / edit product | Details, category, sizes with price, stock and SKU, images, badge, tags, bestseller, visibility | – |
-| Categories | Add, edit, delete (move products to another category or delete them), reorder, show or hide | Excel, PDF |
-| Invoices | Invoice register with month and payment filters, totals billed and awaiting payment, preview | Single or bulk invoice PDFs, register as Excel or PDF |
-| Reports | 7 / 30 / 90 days, this or last month, all time, or a custom range. KPIs, daily revenue, sales by category, payment methods, status, top products, areas, top customers | PDF sales report, Excel workbook with 9 sheets |
+| Area | What it does |
+|---|---|
+| Dashboard and reports | Revenue, orders, stock alerts, sales and profit reports, PDF and Excel downloads |
+| Orders | Search and filter, place orders for customers, order progress (placed, packed, on the way, delivered), delivery paid in full, part paid or on credit, discounts, full or partial returns, deleted orders log |
+| Invoices and receipts | Invoice and payment receipt PDFs, invoice register |
+| Credit | Outstanding balances, statements of account (PDF) |
+| Catalog | Products with sizes, stock and photos; categories; promotions slider. Images are uploaded to Firebase Storage or given as a URL |
+| Stock | Stock levels, warehouses, purchases from suppliers |
+| Customers | Customers and business accounts, reviews to moderate, back-in-stock requests |
+| Settings | Delivery charges |
 
 Layouts are responsive: on phones the sidebar becomes a slide-out menu and tables become cards.
 
@@ -24,33 +23,36 @@ Layouts are responsive: on phones the sidebar becomes a slide-out menu and table
 
 ```bash
 flutter pub get
-flutter run -d chrome   # development
-flutter test            # end-to-end flows at phone / tablet / desktop sizes
-./deploy.sh             # build and publish to GitHub Pages (gh-pages branch)
+flutter run -d chrome --web-port 5051   # development (port 5051 is allowed by the API key)
+flutter test                            # end-to-end flows at phone / tablet / desktop sizes
+./deploy_firebase.sh                    # build and publish to Firebase Hosting
 ```
+
+`deploy_firebase.sh` publishes to the Firebase Hosting site `aflah-admin`, which serves https://admin.aflah.net and the test address https://aflah-admin.web.app.
+
+This repo also holds the security rules for both apps:
+
+```bash
+firebase deploy --only firestore:rules --project aflahecom   # firestore.rules
+firebase deploy --only storage --project aflahecom           # storage.rules
+gsutil cors set storage.cors.json gs://aflahecom.firebasestorage.app   # which sites may load images
+```
+
+The Firebase browser API key only accepts requests from aflah.net, www.aflah.net, admin.aflah.net, the two `.web.app` test addresses and localhost ports 8080 and 5051. Add any new address in Google Cloud console → APIs & Services → Credentials, and in `storage.cors.json`.
 
 ## Structure
 
 ```
 lib/
   main.dart              providers, router, sign-in guard
-  data/                  seed catalog (mirrors the storefront), seed orders, company details, repositories
-  models/                category, product (variants with stock), order (status history, payment)
-  state/                 catalog, orders and auth stores; sales report calculations
-  services/              Excel (excel), PDF (pdf), browser download, export definitions
-  widgets/               shell, tables, KPI tiles, charts, invoice view
+  data/                  Firestore repositories, company details
+  models/                category, product, order (status, payments, credit, returns), users
+  state/                 stores for auth, catalog, orders, users; report calculations
+  services/              PDF and Excel exports, image uploads, browser download
+  widgets/               shell, tables, charts, invoice view, dialogs
   screens/               one file per page
+tool/admin_claims/       grant or revoke admin access (Firebase Admin SDK)
 ```
-
-## Firebase integration plan (after approval)
-
-Screens never touch data directly. They go through `CatalogRepository` and `OrderRepository` in `lib/data/repositories.dart`.
-
-1. Add `firebase_core`, `cloud_firestore`, `firebase_auth` and `firebase_storage`.
-2. Implement `FirestoreCatalogRepository` and `FirestoreOrderRepository`. The models already have `toMap()` for the `categories`, `products` and `orders` collections. Then swap them in `main.dart`.
-3. Replace `AuthStore` with Firebase Auth, with admin users checked by custom claim.
-4. Upload product images to Firebase Storage instead of pasting image URLs.
-5. The storefront then reads the same collections, so admin changes appear in the store immediately.
 
 ## Admin access
 

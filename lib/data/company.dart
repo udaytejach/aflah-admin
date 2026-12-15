@@ -7,15 +7,12 @@ class Company {
   static const mobile = '(974) 5586 0572';
   static const addressLine = 'Doha, State of Qatar';
 
-  /// The store that goes with the copy of the panel in use: the GitHub
-  /// Pages copy links to the GitHub Pages store, the Firebase test address
-  /// to the store's test address, and everything else to aflah.net.
+  /// The store that goes with the copy of the panel in use: the Firebase
+  /// test address links to the store's test address, everything else to
+  /// aflah.net.
   static String get storefrontUrl => storefrontFor(Uri.base.host);
 
   static String storefrontFor(String host) {
-    if (host.endsWith('github.io')) {
-      return 'https://udaytejach.github.io/aflah/';
-    }
     if (host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')) {
       return 'https://aflahecom.web.app/';
     }

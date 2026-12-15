@@ -23,10 +23,6 @@ void main() {
 
   test('the store link follows where the panel is hosted', () {
     expect(
-      Company.storefrontFor('udaytejach.github.io'),
-      'https://udaytejach.github.io/aflah/',
-    );
-    expect(
       Company.storefrontFor('aflah-admin.web.app'),
       'https://aflahecom.web.app/',
     );
