@@ -932,6 +932,16 @@ class _PaymentPanel extends StatelessWidget {
                   style: AppText.sans(12.5, color: AppColors.textSecondary),
                 ),
               ),
+          ],
+          if (o.creditRequested case final asked?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Customer proposed paying by ${formatDate(asked)}',
+                style: AppText.sans(12.5, color: AppColors.textSecondary),
+              ),
+            ),
+          if (o.isCredit) ...[
             const SizedBox(height: 10),
             row('Order total', qar(o.netTotal)),
             if (o.refunded > 0) row('Refunded', '-${qar(o.refunded)}'),

@@ -39,10 +39,25 @@ test('order email has the details and escapes customer text', () => {
   assert.match(m.text, /Groundnut Oil \(1 L\): 2 pieces x QAR 30\.00 = QAR 60\.00/);
   assert.match(m.text, /Rice \(5 kg\): 1 box/);
   assert.match(m.text, /Delivery: Free/);
+  assert.match(m.text, /Payment: Cash on Delivery/);
+  assert.match(m.html, /name="viewport"/);
+  assert.match(m.html, /Open the order/);
   assert.match(m.text, /Villa 3, Zone 66, West Bay, Doha, Qatar/);
   assert.match(m.text, /https:\/\/admin\.aflah\.net\/orders\/POU_000042/);
   assert.ok(m.html.includes('Sara &lt;b&gt;'));
   assert.ok(!m.html.includes('Sara <b>'));
+});
+
+test('credit orders show the pay-by date', () => {
+  const due = new Date('2027-01-15T00:00:00+03:00');
+  const m = orderEmail('POU_000043', {
+    customer: { name: 'Sara' },
+    lines: [], subtotal: 50, shipping: 0, total: 50,
+    paymentMethod: 'Credit',
+    credit: { dueDate: { toDate: () => due } },
+  });
+  assert.match(m.text, /Payment: Credit, pay by 15 Jan 2027/);
+  assert.ok(m.html.includes('Credit, pay by 15 Jan 2027'));
 });
 
 test('business orders name the business; missing phone is left out', () => {

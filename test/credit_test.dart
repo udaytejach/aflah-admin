@@ -54,6 +54,39 @@ Future<(OrderStore, MemoryOrderRepository)> storeWith(List<Order> o) async {
 }
 
 void main() {
+  test('a customer\'s proposed credit date stays when the admin changes '
+      'the terms', () async {
+    final asked = {'dueDate': Timestamp.fromDate(DateTime(2027, 1, 15))};
+    final o = Order.fromMap('POU_000009', {
+      'uid': 'c1',
+      'status': 'placed',
+      'createdAt': Timestamp.fromDate(DateTime(2026, 12, 9)),
+      'paymentMethod': 'Credit',
+      'credit': asked,
+      'creditRequested': asked,
+      'lines': [
+        {'name': 'Rice', 'variant': '5 kg', 'quantity': 1, 'unitPrice': 80},
+      ],
+      'subtotal': 80,
+      'shipping': 0,
+    });
+    expect(o.creditRequested, DateTime(2027, 1, 15));
+    expect(o.creditDue, DateTime(2027, 1, 15));
+
+    final (store, _) = await storeWith([o]);
+    expect(
+      store.setPaymentTerms(o, CreditTerms.until(DateTime(2027, 2, 1))),
+      isNull,
+    );
+    expect(o.creditDue, DateTime(2027, 2, 1));
+    expect(o.creditRequested, DateTime(2027, 1, 15));
+    // Payment changes never write the proposal.
+    expect(o.paymentMap().containsKey('creditRequested'), isFalse);
+
+    // Pay-now orders have none.
+    expect(order('POU_000010', credit: null).creditRequested, isNull);
+  });
+
   test('credit date counts from delivery, or is a fixed date', () {
     final days = order('A', delivered: DateTime(2026, 11, 3, 16));
     expect(days.creditDue, DateTime(2026, 12, 3));

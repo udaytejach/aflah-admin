@@ -41,10 +41,13 @@ async function orderRecipients() {
   return recipients(snap.exists ? snap.data() : null);
 }
 
+// Everyone on the list is in Bcc, so nobody sees the others' addresses;
+// To is the sending account itself.
 async function send(to, mail) {
   await transport().sendMail({
     from: `"AFLAH Orders" <${DEFAULT_EMAIL}>`,
-    to: to.join(', '),
+    to: DEFAULT_EMAIL,
+    bcc: to,
     ...mail,
   });
 }

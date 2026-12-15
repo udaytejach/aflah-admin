@@ -44,10 +44,7 @@ class SettingsScreen extends StatelessWidget {
         const SizedBox(height: 20),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: const Panel(
-            title: 'New order emails',
-            child: _OrderEmails(),
-          ),
+          child: const Panel(title: 'New order emails', child: _OrderEmails()),
         ),
       ],
     );
@@ -253,8 +250,9 @@ class _OrderEmailsState extends State<_OrderEmails> {
     setState(() => _testing = false);
     showToast(
       context,
-      err ?? 'Test email sent to everyone on the list. Check the inboxes '
-          '(and spam folders).',
+      err ??
+          'Test email sent to everyone on the list. Check the inboxes '
+              '(and spam folders).',
       icon: err == null ? null : LucideIcons.circleAlert,
     );
   }

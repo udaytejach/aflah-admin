@@ -666,11 +666,9 @@ class FirestoreSettingsRepository implements SettingsRepository {
       });
 
   @override
-  Future<void> saveOrderEmails(List<String> emails) =>
-      _db.doc('settings/notifications').set({
-        'orderEmails': emails,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+  Future<void> saveOrderEmails(List<String> emails) => _db
+      .doc('settings/notifications')
+      .set({'orderEmails': emails, 'updatedAt': FieldValue.serverTimestamp()});
 }
 
 class MemorySettingsRepository implements SettingsRepository {

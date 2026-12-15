@@ -231,6 +231,10 @@ class Order {
   /// Set for a credit order; null for pay now.
   CreditTerms? credit;
 
+  /// The pay-by date the customer proposed when ordering on credit from the
+  /// store. Kept as placed, even when [credit] is changed.
+  final DateTime? creditRequested;
+
   /// Payments received against a credit order.
   List<Settlement> settlements;
 
@@ -268,6 +272,7 @@ class Order {
     this.storedSubtotal,
     this.uid = '',
     this.credit,
+    this.creditRequested,
     List<Settlement>? settlements,
     List<ReturnRecord>? returns,
   }) : returns = returns ?? [],
@@ -537,6 +542,10 @@ class Order {
       orderDiscount: Discount.fromMap(m['orderDiscount']),
       uid: '${m['uid'] ?? ''}',
       credit: CreditTerms.fromMap(m['credit']),
+      creditRequested: switch (m['creditRequested']) {
+        {'dueDate': final Timestamp t} => t.toDate(),
+        _ => null,
+      },
       settlements: [
         for (final x in (m['settlements'] as List?) ?? const [])
           Settlement.fromMap(Map<String, dynamic>.from(x as Map)),

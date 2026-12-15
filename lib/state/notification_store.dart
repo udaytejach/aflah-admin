@@ -10,9 +10,10 @@ import 'auth_store.dart';
 typedef TestEmailSender = Future<void> Function();
 
 /// Calls the `sendTestOrderEmail` Cloud Function.
-Future<void> cloudTestEmail() => FirebaseFunctions.instanceFor(
-  region: 'asia-south1',
-).httpsCallable('sendTestOrderEmail').call<void>();
+Future<void> cloudTestEmail() =>
+    FirebaseFunctions.instanceFor(region: 'asia-south1')
+        .httpsCallable('sendTestOrderEmail')
+        .call<void>();
 
 /// The email addresses told about each new storefront order. Listens only
 /// while an admin is signed in, since the database refuses everyone else.

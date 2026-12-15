@@ -360,8 +360,8 @@ service cloud.firestore {
         && request.resource.data.name.size() <= 80;
     }
 
-    // Pay now (cash or card on delivery) or credit, which only an admin
-    // gives; credit orders carry their terms.
+    // Pay now (cash or card on delivery) or credit; credit orders carry
+    // their terms.
     function validTerms(o) {
       return o.paymentMethod in ['Cash on Delivery', 'Card on Delivery', 'Credit']
         && (o.paymentMethod == 'Credit') == (o.get('credit', null) is map);
@@ -416,16 +416,31 @@ service cloud.firestore {
         && o.total == o.subtotal + o.shipping;
     }
 
+    // A customer's credit order carries the pay-by date they propose, from
+    // tomorrow up to 90 days ahead (91 leaves room for time zones), twice:
+    // as the terms, which the admin may change, and as creditRequested,
+    // which nobody changes later.
+    function validCreditRequest(o) {
+      return o.paymentMethod != 'Credit'
+        ? !o.keys().hasAny(['creditRequested'])
+        : o.credit.keys().hasOnly(['dueDate'])
+          && o.credit.dueDate is timestamp
+          && o.credit.dueDate > request.time
+          && o.credit.dueDate <= request.time + duration.value(91, 'd')
+          && o.creditRequested == o.credit;
+    }
+
     function validNewOrder(orderId, o) {
       let series = mySeries();
       let delivery = get(/databases/$(database)/documents/settings/delivery).data;
       return o.uid == request.auth.uid
         // A disabled account cannot order.
         && myProfile().get('active', true) != false
-        // Customers pay now; credit, discounts and settlements come only
-        // from the admin.
-        && o.paymentMethod in ['Cash on Delivery', 'Card on Delivery']
-        && !o.keys().hasAny(['credit', 'settlements', 'lineDiscounts',
+        // Pay on delivery, or credit until a date the customer proposes.
+        // Discounts and settlements come only from the admin.
+        && validTerms(o)
+        && validCreditRequest(o)
+        && !o.keys().hasAny(['settlements', 'lineDiscounts',
                              'orderDiscount', 'discountTotal', 'createdBy'])
         && o.series == series
         && o.seq is int
