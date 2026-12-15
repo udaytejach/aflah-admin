@@ -205,6 +205,17 @@ service cloud.firestore {
         && request.resource.data.freeAbove >= 0;
     }
 
+    // Who gets an email for each new store order. The onOrderCreated
+    // Cloud Function reads it with admin rights.
+    match /settings/notifications {
+      allow read: if isAdmin();
+      allow write: if isAdmin()
+        && request.resource.data.keys().hasOnly(['orderEmails', 'updatedAt'])
+        && request.resource.data.orderEmails is list
+        && request.resource.data.orderEmails.size() >= 1
+        && request.resource.data.orderEmails.size() <= 10;
+    }
+
     match /counters/{series} {
       allow read: if signedIn() && (series == mySeries() || isAdmin());
       // Purchase numbers (PUR): the admin steps them, alongside the purchase.

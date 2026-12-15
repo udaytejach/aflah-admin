@@ -34,6 +34,7 @@ import 'state/auth_store.dart';
 import 'state/catalog_store.dart';
 import 'state/content_store.dart';
 import 'state/order_store.dart';
+import 'state/notification_store.dart';
 import 'state/settings_store.dart';
 import 'state/user_store.dart';
 import 'theme/app_theme.dart';
@@ -73,6 +74,7 @@ Future<void> main() async {
       feedback: FeedbackStore(FirestoreFeedbackRepository(), auth),
       purchases: PurchaseStore(FirestorePurchaseRepository(), auth),
       content: ContentStore(FirestoreContentRepository(), auth),
+      notifications: NotificationStore(settings.repo, auth),
       images: FirebaseImageStorage(),
     ),
   );
@@ -89,8 +91,13 @@ class AflahAdminApp extends StatefulWidget {
     required this.feedback,
     required this.purchases,
     this.content,
+    this.notifications,
     this.images,
   });
+
+  /// Who gets new order emails; when not given (tests), kept with
+  /// [settings] and test emails are pretend.
+  final NotificationStore? notifications;
 
   /// Where uploaded images go; pretend uploads when not given (tests).
   final ImageStorage? images;
@@ -129,6 +136,9 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
   late final _content =
       widget.content ?? ContentStore(MemoryContentRepository(), _auth);
   late final _images = widget.images ?? MemoryImageStorage();
+  late final _notifications =
+      widget.notifications ??
+      NotificationStore(_settings.repo, _auth, sendTest: () async {});
   late final GoRouter _router = _buildRouter();
 
   GoRouter _buildRouter() {
@@ -304,6 +314,7 @@ class _AflahAdminAppState extends State<AflahAdminApp> {
         ChangeNotifierProvider.value(value: widget.feedback),
         ChangeNotifierProvider.value(value: widget.purchases),
         ChangeNotifierProvider.value(value: _content),
+        ChangeNotifierProvider.value(value: _notifications),
         Provider<ImageStorage>.value(value: _images),
       ],
       child: MaterialApp.router(

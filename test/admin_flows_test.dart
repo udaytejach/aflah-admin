@@ -718,6 +718,47 @@ void main() {
     expect(find.textContaining('New orders use them'), findsOneWidget);
     expect(_settingsRepo.value!.fee, 25);
     expect(_settingsRepo.value!.freeAbove, 150);
+
+    // New order emails: the default address until a list is saved.
+    expect(find.text('New order emails'), findsOneWidget);
+    expect(find.text(NotificationSettings.defaultEmail), findsOneWidget);
+    expect(_settingsRepo.orderEmails, isNull);
+
+    // The last address can't be removed.
+    await tapVisible(
+      tester,
+      find.byTooltip('Remove ${NotificationSettings.defaultEmail}'),
+    );
+    expect(find.textContaining('Keep at least one address'), findsOneWidget);
+    expect(_settingsRepo.orderEmails, isNull);
+
+    final add = find.widgetWithText(TextField, 'Add an email address');
+    await tester.enterText(add, 'not-an-email');
+    await tapVisible(tester, elevated('Add'));
+    expect(find.text('Enter a valid email address'), findsOneWidget);
+    expect(_settingsRepo.orderEmails, isNull);
+
+    await tester.enterText(add, '  Owner@Aflah.net ');
+    await tapVisible(tester, elevated('Add'));
+    expect(_settingsRepo.orderEmails, [
+      NotificationSettings.defaultEmail,
+      'owner@aflah.net',
+    ]);
+    expect(find.text('owner@aflah.net'), findsOneWidget);
+
+    await tester.enterText(add, 'owner@aflah.net');
+    await tapVisible(tester, elevated('Add'));
+    expect(find.textContaining('already on the list'), findsOneWidget);
+
+    await tapVisible(
+      tester,
+      find.byTooltip('Remove ${NotificationSettings.defaultEmail}'),
+    );
+    expect(_settingsRepo.orderEmails, ['owner@aflah.net']);
+    expect(find.text(NotificationSettings.defaultEmail), findsNothing);
+
+    await tapVisible(tester, find.text('Send test email'));
+    expect(find.textContaining('Test email sent'), findsOneWidget);
   });
 
   testWidgets('reviews and stock alerts', (tester) async {

@@ -17,6 +17,18 @@
   "storage": {
     "rules": "storage.rules"
   },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "ignore": [
+        "node_modules",
+        ".git",
+        "*.test.js",
+        "*.log"
+      ]
+    }
+  ],
   "hosting": {
     "site": "aflah-admin",
     "public": "build/web",
@@ -50,7 +62,7 @@
         ]
       },
       {
-        "source": "**/*.@(js|wasm|mjs|json|ttf|otf|woff|woff2|png|jpg|jpeg|webp|svg|ico|frag)",
+        "source": "**/*.@(png|jpg|jpeg|webp|svg|ico|ttf|otf|woff|woff2|frag)",
         "headers": [
           {
             "key": "Cache-Control",
@@ -59,7 +71,7 @@
         ]
       },
       {
-        "source": "**/@(index.html|flutter_service_worker.js|flutter_bootstrap.js|version.json|manifest.json)",
+        "source": "**/*.@(js|mjs|wasm|json|html)",
         "headers": [
           {
             "key": "Cache-Control",

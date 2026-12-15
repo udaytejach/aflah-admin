@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   cloud_firestore: ^7.2.0
+  cloud_functions: ^7.2.0
   excel: ^4.0.6
   file_picker: ^13.6.3
   firebase_auth: ^7.1.0

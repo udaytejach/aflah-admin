@@ -10,8 +10,8 @@ import '../models/product.dart';
 import 'stock.dart';
 
 /// Data access contracts. No screen talks to data sources directly.
-/// Everything lives in Firestore: `categories`, `products`, `orders` and
-/// `settings/delivery`.
+/// Everything lives in Firestore: `categories`, `products`, `orders`,
+/// `settings/delivery` and `settings/notifications`.
 abstract class CatalogRepository {
   Stream<List<Category>> watchCategories();
   Stream<List<Product>> watchProducts();
@@ -615,10 +615,28 @@ class DeliverySettings {
         );
 }
 
+/// Who gets an email for each new storefront order
+/// (`settings/notifications`). The `onOrderCreated` Cloud Function reads it.
+class NotificationSettings {
+  /// Used until the admin saves a list of their own.
+  static const defaultEmail = 'aflahadmin@gmail.com';
+  static const maxEmails = 10;
+
+  static final _email = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+
+  /// Null when [email] looks like an address.
+  static String? checkEmail(String email) =>
+      _email.hasMatch(email.trim()) ? null : 'Enter a valid email address';
+}
+
 abstract class SettingsRepository {
   /// Null until the settings have been saved once.
   Stream<DeliverySettings?> watchDelivery();
   Future<void> saveDelivery(DeliverySettings d);
+
+  /// The addresses that get new order emails; null until saved once.
+  Stream<List<String>?> watchOrderEmails();
+  Future<void> saveOrderEmails(List<String> emails);
 }
 
 class FirestoreSettingsRepository implements SettingsRepository {
@@ -639,6 +657,20 @@ class FirestoreSettingsRepository implements SettingsRepository {
         'freeAbove': d.freeAbove,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+  @override
+  Stream<List<String>?> watchOrderEmails() =>
+      _db.doc('settings/notifications').snapshots().map((s) {
+        final list = s.data()?['orderEmails'];
+        return list is List ? [for (final e in list) '$e'] : null;
+      });
+
+  @override
+  Future<void> saveOrderEmails(List<String> emails) =>
+      _db.doc('settings/notifications').set({
+        'orderEmails': emails,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
 }
 
 class MemorySettingsRepository implements SettingsRepository {
@@ -656,5 +688,20 @@ class MemorySettingsRepository implements SettingsRepository {
   Future<void> saveDelivery(DeliverySettings d) async {
     value = d;
     _changes.add(d);
+  }
+
+  List<String>? orderEmails;
+  final _emailChanges = StreamController<List<String>?>.broadcast();
+
+  @override
+  Stream<List<String>?> watchOrderEmails() async* {
+    yield orderEmails;
+    yield* _emailChanges.stream;
+  }
+
+  @override
+  Future<void> saveOrderEmails(List<String> emails) async {
+    orderEmails = List.of(emails);
+    _emailChanges.add(orderEmails);
   }
 }

@@ -40,6 +40,23 @@ gsutil cors set storage.cors.json gs://aflahecom.firebasestorage.app   # which s
 
 The Firebase browser API key only accepts requests from aflah.net, www.aflah.net, admin.aflah.net, the two `.web.app` test addresses and localhost ports 8080 and 5051. Add any new address in Google Cloud console → APIs & Services → Credentials, and in `storage.cors.json`.
 
+## New order emails
+
+When a customer places an order on the store, the Cloud Function `onOrderCreated` (in `functions/`) emails everyone on the list in admin → Settings → New order emails (`settings/notifications`; aflahadmin@gmail.com until a list is saved). Orders entered in the admin panel are not emailed. The Send test email button calls `sendTestOrderEmail`.
+
+Emails are sent from aflahadmin@gmail.com with a Gmail app password kept in Secret Manager. To change the password, create a new app password for that account, then:
+
+```bash
+firebase functions:secrets:set GMAIL_APP_PASSWORD --project aflahecom   # answer Y to redeploy the functions
+```
+
+Deploy and test the functions:
+
+```bash
+cd functions && npm install && npm test && cd ..
+firebase deploy --only functions --project aflahecom
+```
+
 ## Structure
 
 ```
@@ -52,6 +69,7 @@ lib/
   widgets/               shell, tables, charts, invoice view, dialogs
   screens/               one file per page
 tool/admin_claims/       grant or revoke admin access (Firebase Admin SDK)
+functions/               Cloud Functions: new order emails
 ```
 
 ## Admin access
