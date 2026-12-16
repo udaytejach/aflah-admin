@@ -248,7 +248,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
       context,
       title: 'Update $n orders?',
       message:
-          'Set the status of $n selected orders to "${s.label}". Customers would be notified once Firebase is connected.',
+          'Set the status of $n selected orders to "${s.label}". Customers see the new status in My Orders.',
       confirmLabel: 'Update',
       destructive: s == OrderStatus.cancelled,
     );

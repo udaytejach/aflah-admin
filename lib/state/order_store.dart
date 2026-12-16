@@ -396,6 +396,51 @@ class OrderStore extends ChangeNotifier {
     return true;
   }
 
+  /// Changes item quantities: [quantities] maps a line index to its new
+  /// quantity, and 0 removes the line. Only while [Order.quantitiesEditable];
+  /// at least one item must stay. Discounts follow their items, delivery
+  /// stays as placed. Returns an error message, or null when saved.
+  String? setQuantities(Order o, Map<int, int> quantities) {
+    if (!o.quantitiesEditable) {
+      return 'Quantities can change only while the order is placed and '
+          'unpaid. Move it back to Placed first.';
+    }
+    final kept = <OrderLine>[];
+    final discounts = <int, Discount>{};
+    final changes = <String>[];
+    for (final (i, l) in o.lines.indexed) {
+      final q = quantities[i] ?? l.quantity;
+      if (q < 0) return 'Quantities can\'t be negative';
+      if (q != l.quantity) {
+        changes.add(
+          '${l.name} (${l.variant}): ${l.quantity} → '
+          '${q == 0 ? 'removed' : q}',
+        );
+      }
+      if (q == 0) continue;
+      if (o.lineDiscounts[i] case final d?) discounts[kept.length] = d;
+      kept.add(l.withQuantity(q));
+    }
+    if (kept.isEmpty) {
+      return 'Keep at least one item, or cancel the order instead';
+    }
+    if (changes.isEmpty) return 'Nothing changed';
+    o.lines = kept;
+    o.lineDiscounts = discounts;
+    o.storedSubtotal = roundQar(kept.fold(0.0, (s, l) => s + l.total));
+    o.quantityChanges = [
+      ...o.quantityChanges,
+      QuantityChange(at: _now(), by: _auth.email, text: changes.join('; ')),
+    ];
+    notifyListeners();
+    repo.saveLines(o).catchError((Object e) {
+      debugPrint('OrderStore: could not save quantities on ${o.id}: $e');
+      _writeError = 'Could not save the quantities on ${o.id}: $e';
+      notifyListeners();
+    });
+    return null;
+  }
+
   /// Why the payment type can't change now, or null if it can.
   static String? creditLocked(Order o, {required bool toCredit}) {
     if (o.status.isVoid) {

@@ -13,6 +13,7 @@ import '../widgets/delivery_payment.dart';
 import '../widgets/discounts.dart';
 import '../widgets/invoice_view.dart';
 import '../widgets/order_void_dialogs.dart';
+import '../widgets/quantity_dialog.dart';
 import 'not_found_screen.dart';
 
 class OrderDetailScreen extends StatelessWidget {
@@ -204,6 +205,17 @@ class _ItemsPanel extends StatelessWidget {
     });
   }
 
+  Future<void> _editQuantities(BuildContext context) async {
+    final changes = await showQuantityDialog(context, order);
+    if (changes == null || !context.mounted) return;
+    final err = context.read<OrderStore>().setQuantities(order, changes);
+    showToast(
+      context,
+      err ?? 'Quantities saved · new total ${qar(order.total)}',
+      icon: err == null ? LucideIcons.check : LucideIcons.circleAlert,
+    );
+  }
+
   void _save(BuildContext context, Map<int, Discount> lines, Discount? d) {
     final ok = context.read<OrderStore>().setDiscounts(
       order,
@@ -319,6 +331,31 @@ class _ItemsPanel extends StatelessWidget {
                 ],
               ),
             ),
+          if (o.quantitiesEditable)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => _editQuantities(context),
+                icon: const Icon(LucideIcons.listOrdered, size: 16),
+                label: const Text('Change quantities'),
+              ),
+            ),
+          if (o.quantityChanges.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Quantity changes',
+              style: AppText.sans(13, weight: FontWeight.w700),
+            ),
+            for (final c in o.quantityChanges)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${formatDateTime(c.at)}'
+                  '${c.by.isEmpty ? '' : ' · ${c.by}'}: ${c.text}',
+                  style: AppText.sans(12.5, color: AppColors.textSecondary),
+                ),
+              ),
+          ],
           const Divider(height: 24),
           OrderTotals(
             order: o,
@@ -1030,7 +1067,7 @@ class _PaymentPanel extends StatelessWidget {
                   final ok = await confirmDialog(
                     context,
                     title: 'Refund ${qar(o.total)}?',
-                    message: 'Marks this payment as refunded. No real money moves in the prototype.',
+                    message: 'Records this payment as refunded. Pay the customer back the usual way; no money moves through the system.',
                     confirmLabel: 'Refund',
                   );
                   if (ok && context.mounted) {

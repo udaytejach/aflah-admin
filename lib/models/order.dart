@@ -121,6 +121,17 @@ class OrderLine {
   /// e.g. "2 boxes".
   String get quantityText => unit.count(quantity);
 
+  OrderLine withQuantity(int quantity) => OrderLine(
+    productId: productId,
+    name: name,
+    variant: variant,
+    sku: sku,
+    quantity: quantity,
+    unitPrice: unitPrice,
+    imageUrl: imageUrl,
+    unit: unit,
+  );
+
   Map<String, Object?> toMap() => {
     'productId': productId,
     'name': name,
@@ -207,7 +218,9 @@ class Order {
   final DateTime placedOn;
   final Customer customer;
   final Address address;
-  final List<OrderLine> lines;
+
+  /// Changed only by [OrderStore.setQuantities], before packing.
+  List<OrderLine> lines;
   final double shipping;
   final String deliveryMethod;
   String paymentMethod;
@@ -275,11 +288,23 @@ class Order {
     this.creditRequested,
     List<Settlement>? settlements,
     List<ReturnRecord>? returns,
+    List<QuantityChange>? quantityChanges,
   }) : returns = returns ?? [],
+       quantityChanges = quantityChanges ?? [],
        lineDiscounts = lineDiscounts ?? {},
        settlements = settlements ?? [];
 
   bool get isCredit => credit != null;
+
+  /// Quantities the admin changed after the order was placed, oldest first.
+  List<QuantityChange> quantityChanges;
+
+  /// Quantities can change while the order is placed (not packed, so no
+  /// stock has been taken for it) and nothing is paid.
+  bool get quantitiesEditable =>
+      status == OrderStatus.placed &&
+      paymentStatus == PaymentStatus.pending &&
+      settlements.isEmpty;
 
   /// Items taken back after delivery, oldest first.
   List<ReturnRecord> returns;
@@ -441,7 +466,7 @@ class Order {
 
   /// The subtotal stored on the order, exactly as written there; the
   /// database checks totals against it.
-  final double? storedSubtotal;
+  double? storedSubtotal;
 
   /// Items at full price.
   double get subtotal =>
@@ -554,8 +579,21 @@ class Order {
         for (final r in (m['returns'] as List?) ?? const [])
           ReturnRecord.fromMap(Map<String, dynamic>.from(r as Map)),
       ],
+      quantityChanges: [
+        for (final x in (m['quantityChanges'] as List?) ?? const [])
+          if (x is Map) QuantityChange.fromMap(Map<String, dynamic>.from(x)),
+      ],
     );
   }
+
+  /// The items, their subtotal, the discounts and total that follow from
+  /// them, and the record of quantity changes.
+  Map<String, Object?> linesMap() => {
+    'lines': [for (final l in lines) l.toMap()],
+    'subtotal': subtotal,
+    ...discountMap(),
+    'quantityChanges': [for (final c in quantityChanges) c.toMap()],
+  };
 
   /// The discount fields, with the amounts they take off and the new total.
   Map<String, Object?> discountMap() => {
@@ -741,4 +779,29 @@ class DeletedOrder {
         VoidRecord.fromMap(m['deletion']) ??
             VoidRecord(reason: '', at: DateTime(2000), by: ''),
       );
+}
+
+/// One change of quantities on an order, e.g. "Basmati Rice (1 kg): 4 → 2".
+class QuantityChange {
+  const QuantityChange({
+    required this.at,
+    required this.by,
+    required this.text,
+  });
+
+  final DateTime at;
+  final String by;
+  final String text;
+
+  factory QuantityChange.fromMap(Map<String, dynamic> m) => QuantityChange(
+    at: _date(m['at']) ?? DateTime.now(),
+    by: '${m['by'] ?? ''}',
+    text: '${m['text'] ?? ''}',
+  );
+
+  Map<String, Object?> toMap() => {
+    'at': Timestamp.fromDate(at),
+    'by': by,
+    'text': text,
+  };
 }

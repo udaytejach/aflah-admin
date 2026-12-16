@@ -282,7 +282,8 @@ service cloud.firestore {
              .hasOnly(['status', 'paymentStatus', 'history', 'internalNote',
                       'stockDeducted', 'updatedAt', 'lineDiscounts',
                       'orderDiscount', 'discountTotal', 'total',
-                      'paymentMethod', 'credit', 'settlements', 'returns'])
+                      'paymentMethod', 'credit', 'settlements', 'returns',
+                      'lines', 'subtotal', 'quantityChanges'])
         // Returned is final: a returned order is never reopened.
         && (resource.data.status != 'returned'
             || request.resource.data.status == 'returned')
@@ -294,7 +295,10 @@ service cloud.firestore {
         && (!request.resource.data.diff(resource.data).affectedKeys()
                .hasAny(['paymentMethod', 'credit', 'settlements'])
             || validPayment(resource.data, request.resource.data))
-        && validReturns(resource.data, request.resource.data);
+        && validReturns(resource.data, request.resource.data)
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+               .hasAny(['lines', 'subtotal', 'quantityChanges'])
+            || validQuantities(resource.data, request.resource.data));
 
       // An admin deletes an order only by moving it into the log of
       // deleted orders, with the reason, in the same write. Delivered and
@@ -302,6 +306,25 @@ service cloud.firestore {
       allow delete: if isAdmin()
         && !(resource.data.status in ['delivered', 'returned'])
         && existsAfter(/databases/$(database)/documents/deletedOrders/$(orderId));
+    }
+
+    // Item quantities change only on a placed (not yet packed, so no stock
+    // taken), unpaid order: items may be removed but none added, the
+    // subtotal and total must follow, delivery stays as placed, and each
+    // change is recorded.
+    function validQuantities(before, o) {
+      return before.status == 'placed' && o.status == 'placed'
+        && before.paymentStatus == 'pending'
+        && before.get('settlements', []).size() == 0
+        && o.lines is list
+        && o.lines.size() >= 1
+        && o.lines.size() <= before.lines.size()
+        && o.subtotal is number && o.subtotal > 0
+        && o.shipping == before.shipping
+        && o.total == o.subtotal - o.get('discountTotal', 0) + o.shipping
+        && o.quantityChanges is list
+        && o.quantityChanges.size() == before.get('quantityChanges', []).size() + 1
+        && o.quantityChanges.size() <= 100;
     }
 
     // Returns are only ever added, one at a time, to a delivered order:

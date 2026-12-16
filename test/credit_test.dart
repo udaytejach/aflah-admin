@@ -54,6 +54,52 @@ Future<(OrderStore, MemoryOrderRepository)> storeWith(List<Order> o) async {
 }
 
 void main() {
+  test('admin changes quantities before packing; discounts follow', () async {
+    final o = Order.fromMap('POU_000011', {
+      'uid': 'c1',
+      'status': 'placed',
+      'paymentStatus': 'pending',
+      'createdAt': Timestamp.fromDate(DateTime(2026, 12, 9)),
+      'lines': [
+        {'name': 'Rice', 'variant': '5 kg', 'quantity': 4, 'unitPrice': 40},
+        {'name': 'Oil', 'variant': '1 L', 'quantity': 2, 'unitPrice': 25},
+        {'name': 'Ghee', 'variant': '500 ml', 'quantity': 1, 'unitPrice': 30},
+      ],
+      'subtotal': 240,
+      'shipping': 0,
+      'paymentMethod': 'Cash on Delivery',
+      'lineDiscounts': {
+        '2': {'type': 'percent', 'value': 10},
+      },
+    });
+    final (store, repo) = await storeWith([o]);
+
+    // Rice 4 → 2, oil removed; the ghee discount moves with the ghee.
+    expect(store.setQuantities(o, {0: 2, 1: 0}), isNull);
+    expect(o.lines.map((l) => '${l.name} ${l.quantity}'), ['Rice 2', 'Ghee 1']);
+    expect(o.subtotal, 110);
+    expect(o.lineDiscounts.keys, [1]);
+    expect(o.total, 110 - o.discountTotal);
+    expect(
+      o.quantityChanges.single.text,
+      'Rice (5 kg): 4 → 2; Oil (1 L): 2 → removed',
+    );
+    expect(repo.linesSaved, ['POU_000011']);
+    final saved = o.linesMap();
+    expect(saved['subtotal'], 110);
+    expect((saved['lines'] as List).length, 2);
+
+    // Not everything can go, and nothing changed is refused.
+    expect(store.setQuantities(o, {0: 0, 1: 0}), isNotNull);
+    expect(store.setQuantities(o, {0: 2}), 'Nothing changed');
+
+    // Once packed (stock taken), quantities are locked.
+    o.status = OrderStatus.packed;
+    expect(o.quantitiesEditable, isFalse);
+    expect(store.setQuantities(o, {0: 1}), isNotNull);
+    expect(o.lines.first.quantity, 2);
+  });
+
   test('a customer\'s proposed credit date stays when the admin changes '
       'the terms', () async {
     final asked = {'dueDate': Timestamp.fromDate(DateTime(2027, 1, 15))};

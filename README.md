@@ -9,15 +9,17 @@ The back office for the [AFLAH store](https://aflah.net), built with Flutter Web
 | Area | What it does |
 |---|---|
 | Dashboard and reports | Revenue, orders, stock alerts, sales and profit reports, PDF and Excel downloads |
-| Orders | Search and filter, place orders for customers, order progress (placed, packed, on the way, delivered), delivery paid in full, part paid or on credit, discounts, full or partial returns, deleted orders log |
+| Orders | Search and filter, place orders for customers, order progress (placed, packed, on the way, delivered), delivery paid in full, part paid or on credit, credit dates customers propose, changing quantities before packing, discounts, full or partial returns, deleted orders log |
 | Invoices and receipts | Invoice and payment receipt PDFs, invoice register |
 | Credit | Outstanding balances, statements of account (PDF) |
 | Catalog | Products with sizes, stock and photos; categories; promotions slider. Images are uploaded to Firebase Storage or given as a URL |
 | Stock | Stock levels, warehouses, purchases from suppliers |
 | Customers | Customers and business accounts, reviews to moderate, back-in-stock requests |
-| Settings | Delivery charges |
+| Settings | Delivery charges, new order email list |
 
 Layouts are responsive: on phones the sidebar becomes a slide-out menu and tables become cards.
+
+The client handover guide for the store and this panel is in the store repo: `docs/AFLAH_Handover_Guide.md`.
 
 ## Run and deploy
 

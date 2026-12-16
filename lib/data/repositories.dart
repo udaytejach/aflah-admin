@@ -105,6 +105,10 @@ abstract class OrderRepository {
   /// Saves the order's discounts and its new total.
   Future<void> saveDiscounts(Order order);
 
+  /// Saves changed quantities: the items, subtotal, discounts, total and
+  /// the record of changes ([Order.linesMap]).
+  Future<void> saveLines(Order order);
+
   /// Saves the payment type (pay now or credit), settlements and payment
   /// status.
   Future<void> savePayment(Order order);
@@ -295,6 +299,12 @@ class FirestoreOrderRepository implements OrderRepository {
         ...order.discountMap(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
+
+  @override
+  Future<void> saveLines(Order order) => _db.doc('orders/${order.id}').update({
+    ...order.linesMap(),
+    'updatedAt': FieldValue.serverTimestamp(),
+  });
 
   @override
   Future<void> savePayment(Order order) => _db.doc('orders/${order.id}').update(
@@ -527,6 +537,11 @@ class MemoryOrderRepository implements OrderRepository {
 
   @override
   Future<void> saveDiscounts(Order order) async => discountsSaved.add(order.id);
+
+  final linesSaved = <String>[];
+
+  @override
+  Future<void> saveLines(Order order) async => linesSaved.add(order.id);
 
   final paymentsSaved = <String>[];
 
