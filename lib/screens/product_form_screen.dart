@@ -13,7 +13,7 @@ import '../widgets/image_source_field.dart';
 import '../widgets/product_delete.dart';
 import 'not_found_screen.dart';
 
-const _badges = ['None', 'Best Seller', 'New Launch', 'Low GI'];
+const _badges = ['None', 'Best Seller', 'New Launch'];
 
 /// Add (productId == null) or edit a product.
 class ProductFormScreen extends StatefulWidget {
@@ -129,7 +129,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _images = [...source.imageUrls];
     _tags = {...source.tags};
     _categoryId = source.categoryId;
-    _badge = source.badge ?? 'None';
+    // A badge no longer offered (such as Low GI) is dropped on save.
+    _badge = _badges.contains(source.badge) ? source.badge! : 'None';
     _active = source.isActive;
     _bestseller = source.isBestseller;
     _unit = source.unit;
@@ -477,7 +478,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               style: AppText.sans(14, weight: FontWeight.w600),
             ),
             subtitle: Text(
-              'Featured in the home page carousel',
+              'Listed first in the store\'s Featured sort, and suggested on other product pages',
               style: AppText.sans(12.5, color: AppColors.textSecondary),
             ),
             value: _bestseller,

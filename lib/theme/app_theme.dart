@@ -11,7 +11,7 @@ class AppColors {
   static const primaryDark = Color(0xFF3B0E11); // Footer
   static const accent = Color(0xFFB8862F); // Warm gold
   static const accentSoft = Color(0xFFF7EEDC);
-  static const gold = Color(0xFFB45309); // Accent badge (Low GI)
+  static const gold = Color(0xFFB45309); // Gold accent
   static const goldSoft = Color(0xFFFEF3C7);
   static const background = Color(0xFFFAF8F5);
   static const surface = Color(0xFFFFFFFF);
